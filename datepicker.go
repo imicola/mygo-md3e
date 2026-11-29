@@ -795,10 +795,10 @@ func drawDateCell(cell ui.Element, v dateCellPaint, dayNum int) {
 				} else if cell.Hovered() {
 					target = float32(tokens.StateHoverOpacity)
 				}
-				var needFrame bool
-				alpha, needFrame = hoverSt.step(target, p.Now(), v.reduce || p.Preferences().ReduceMotion)
-				if needFrame && rectIntersects(r, p.Visible()) {
-					p.After(16 * time.Millisecond)
+				var rem time.Duration
+				alpha, rem = hoverSt.step(target, p.Now(), v.reduce || p.Preferences().ReduceMotion)
+				if rem > 0 && rectIntersects(r, p.Visible()) {
+					requestPaintStep(p, rem)
 				}
 			} else {
 				alpha = hoverSt.alpha

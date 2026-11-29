@@ -1,8 +1,6 @@
 package md3e
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/shape"
@@ -145,9 +143,9 @@ func attachElevatedSurfaceEffects(el ui.Element, th *Theme, baseLevel, hoverLeve
 		if el.Hovered() && !el.Pressed() {
 			target = 1
 		}
-		t, needFrame := st.step(target, p.Now(), thReduce || p.Preferences().ReduceMotion)
-		if needFrame {
-			p.After(16 * time.Millisecond)
+		t, rem := st.stepUnit(target, p.Now(), thReduce || p.Preferences().ReduceMotion)
+		if rem > 0 {
+			requestPaintStep(p, rem)
 		}
 		if t <= 0.005 {
 			return

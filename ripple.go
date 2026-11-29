@@ -153,52 +153,28 @@ func localHandle(el ui.Element, key any) *ui.Handle {
 	return localPtr(el, key, newUIHandle)
 }
 
-// haloFadeState tracks exponential StateLayer / Halo alpha transitions inside Draw
-// so hover changes never trigger view rebuilds.
+// haloFadeState tracks MD3E curve-based L1 StateLayer / Halo / hover-emphasis
+// transitions inside Draw/DrawOver so hover changes never trigger view rebuilds.
 type haloFadeState struct {
-	alpha     float32
-	target    float32
-	animating bool
-	prevNow   time.Time
+	ramp  paintRamp
+	alpha float32
 }
 
 func (h *haloFadeState) reset() {
+	h.ramp.reset()
 	h.alpha = 0
-	h.target = 0
-	h.animating = false
 }
 
-func (h *haloFadeState) step(target float32, now time.Time, reduceMotion bool) (alpha float32, needFrame bool) {
-	if reduceMotion {
-		h.alpha = target
-		h.target = target
-		h.animating = false
-		return target, false
-	}
-	if h.alpha != target {
-		if !h.animating || h.target != target {
-			h.target = target
-			h.animating = true
-			h.prevNow = now
-		} else {
-			dt := float32(now.Sub(h.prevNow).Seconds())
-			h.prevNow = now
-			if dt > 0 {
-				factor := 1 - float32(math.Exp(-28.0*float64(dt)))
-				h.alpha += (target - h.alpha) * factor
-				if absF32(target-h.alpha) < 0.0015 {
-					h.alpha = target
-				}
-			}
-		}
-		if h.alpha != target {
-			return h.alpha, true
-		}
-		h.animating = false
-	} else {
-		h.animating = false
-	}
-	return h.alpha, false
+func (h *haloFadeState) step(target float32, now time.Time, reduceMotion bool) (alpha float32, rem time.Duration) {
+	alpha, rem = h.ramp.sample(now, target, reduceMotion)
+	h.alpha = alpha
+	return alpha, rem
+}
+
+func (h *haloFadeState) stepUnit(target float32, now time.Time, reduceMotion bool) (alpha float32, rem time.Duration) {
+	alpha, rem = h.ramp.sampleSpan(now, target, 1, reduceMotion)
+	h.alpha = alpha
+	return alpha, rem
 }
 
 func resolveStateLayerTarget(disabled, dragged, pressed, withWavePressed, focused, hovered bool) float32 {
@@ -326,10 +302,10 @@ func focusedTriggerHandle(c *ui.Context) *ui.Handle {
 }
 
 const (
-	rippleExpandDuration  = 320 * time.Millisecond
-	rippleFadeInDuration  = 70 * time.Millisecond
-	rippleFadeOutDuration = 220 * time.Millisecond
-	rippleMinHold         = 80 * time.Millisecond
+	rippleExpandDuration  = 220 * time.Millisecond
+	rippleFadeInDuration  = 50 * time.Millisecond
+	rippleFadeOutDuration = 120 * time.Millisecond
+	rippleMinHold         = 60 * time.Millisecond
 	maxActiveRipples      = 4
 )
 
@@ -544,7 +520,7 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 		// top would double it. Keep the pressed layer for keyboard, StateLayer-only,
 		// and ReduceMotion feedback where no wave spreads.
 		targetAlpha := resolveStateLayerTarget(false, dragged, pressed || st.pointerHeld, !withRipple || reduceMotion, focused, hovered)
-		layerAlpha, needFrame := st.halo.step(targetAlpha, now, reduceMotion)
+		layerAlpha, minRem := st.halo.step(targetAlpha, now, reduceMotion)
 
 		box, boxRadii := r, radii
 		if clip != nil {
@@ -563,12 +539,10 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 			for i := range st.waves {
 				w := st.waves[i]
 				ox, oy := rippleOrigin(&w, r, clipRect)
-				curR, enterAlpha, fadeAlpha, animating, alive := evalRippleWave(&w, ox, oy, clipRect, now)
+				curR, enterAlpha, fadeAlpha, waveRem, alive := evalRippleWave(&w, ox, oy, clipRect, now)
 				if alive && fadeAlpha > 0.001 {
 					kept = append(kept, w)
-					if animating {
-						needFrame = true
-					}
+					minRem = combinePaintRem(minRem, waveRem)
 					if waveAlpha := float32(tokens.StatePressedOpacity) * enterAlpha * fadeAlpha; waveAlpha > 0.001 && curR > 0 {
 						wavesToDraw = append(wavesToDraw, evaluatedWave{
 							ox:        ox,
@@ -582,8 +556,8 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 			st.waves = kept
 		}
 
-		if needFrame {
-			p.After(16 * time.Millisecond)
+		if minRem > 0 {
+			requestPaintStep(p, minRem)
 		}
 		drawFocusRing := focused && focusStyle != FocusRingNone && focusRingCol.A > 0
 		if layerAlpha <= 0.001 && len(wavesToDraw) == 0 && !drawFocusRing {
@@ -642,11 +616,10 @@ func rippleOrigin(w *rippleWave, r, inner ui.Rect) (float32, float32) {
 	return ox, oy
 }
 
-func evalRippleWave(w *rippleWave, ox, oy float32, box ui.Rect, now time.Time) (curR, enterAlpha, fadeAlpha float32, animating, alive bool) {
+func evalRippleWave(w *rippleWave, ox, oy float32, box ui.Rect, now time.Time) (curR, enterAlpha, fadeAlpha float32, rem time.Duration, alive bool) {
 	elapsed := max(now.Sub(w.start), 0)
 	expandT := clampF32(float32(elapsed)/float32(rippleExpandDuration), 0, 1)
-	inv := 1 - expandT
-	easedR := 1 - inv*inv*inv
+	easedR := easeCurveO(expandT)
 
 	maxR := farthestCornerDist(ox, oy, box.W, box.H) + 2
 	startR := max(min(10, maxR*0.5), maxR*0.20)
@@ -657,7 +630,9 @@ func evalRippleWave(w *rippleWave, ox, oy float32, box ui.Rect, now time.Time) (
 
 	fadeAlpha = 1
 	alive = true
-	animating = expandT < 1 || enterT < 1
+	if elapsed < rippleExpandDuration {
+		rem = rippleExpandDuration - elapsed
+	}
 
 	if w.released {
 		fadeStart := w.releasedAt
@@ -665,18 +640,22 @@ func evalRippleWave(w *rippleWave, ox, oy float32, box ui.Rect, now time.Time) (
 			fadeStart = minAt
 		}
 		fadeElapsed := now.Sub(fadeStart)
-		if fadeElapsed > 0 {
+		if fadeElapsed <= 0 {
+			rem = combinePaintRem(rem, fadeStart.Sub(now)+rippleFadeOutDuration)
+		} else {
 			fadeT := clampF32(float32(fadeElapsed)/float32(rippleFadeOutDuration), 0, 1)
-			fadeAlpha = 1 - fadeT
+			fadeAlpha = 1 - easeCurveI(fadeT)
 			if fadeT >= 1 {
 				alive = false
 				fadeAlpha = 0
+				rem = 0
+			} else {
+				rem = combinePaintRem(rem, rippleFadeOutDuration-fadeElapsed)
 			}
 		}
-		animating = alive
 	}
 
-	return curR, enterAlpha, fadeAlpha, animating, alive
+	return curR, enterAlpha, fadeAlpha, rem, alive
 }
 
 func farthestCornerDist(ox, oy, w, h float32) float32 {

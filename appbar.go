@@ -1,8 +1,6 @@
 package md3e
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/internal/mdicon"
@@ -456,9 +454,9 @@ func SearchAppBar(c *ui.Context, query *string, opts ...SearchAppBarOptions) ui.
 		if hovered {
 			target = float32(tokens.StateHoverOpacity)
 		}
-		alpha, needFrame := hoverSt.step(target, p.Now(), thReduce || p.Preferences().ReduceMotion)
-		if needFrame && rectIntersects(r, p.Visible()) {
-			p.After(16 * time.Millisecond)
+		alpha, rem := hoverSt.step(target, p.Now(), thReduce || p.Preferences().ReduceMotion)
+		if rem > 0 && rectIntersects(r, p.Visible()) {
+			requestPaintStep(p, rem)
 		}
 		if alpha > 0.002 {
 			p.Fill(r, ink.Alpha(alpha), rad)

@@ -364,9 +364,9 @@ func buildTreeNode(
 						if arrow.Hovered() {
 							targetA = float32(tokens.StateHoverOpacity)
 						}
-						alpha, needFrame := hoverHalo.step(targetA, p.Now(), reduce)
-						if needFrame && rectIntersects(r, p.Visible()) {
-							p.After(16 * time.Millisecond)
+						alpha, rem := hoverHalo.step(targetA, p.Now(), reduce)
+						if rem > 0 && rectIntersects(r, p.Visible()) {
+							requestPaintStep(p, rem)
 						}
 						if alpha > 0.001 {
 							p.Fill(r, arrowInk.Alpha(alpha), min(r.W, r.H)/2)

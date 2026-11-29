@@ -606,7 +606,7 @@ func drawSplitDragHandle(p *ui.Painter, sp ui.Element, splitR, firstR ui.Rect, r
 	live := sp.Valid()
 	reduce := th.ReduceMotion || p.Preferences().ReduceMotion
 	var hoverT, dragT float32
-	var needFrame bool
+	var rem time.Duration
 	if live && rectIntersects(splitR, p.Visible()) {
 		now := p.Now()
 		nearSeam := false
@@ -621,10 +621,10 @@ func drawSplitDragHandle(p *ui.Painter, sp ui.Element, splitR, firstR ui.Rect, r
 		if sp.Pressed() && (nearSeam || dragSt.alpha > 0.01) {
 			dt = 1
 		}
-		var m1, m2 bool
-		hoverT, m1 = hoverSt.step(ht, now, reduce)
-		dragT, m2 = dragSt.step(dt, now, reduce)
-		needFrame = m1 || m2
+		var r1, r2 time.Duration
+		hoverT, r1 = hoverSt.stepUnit(ht, now, reduce)
+		dragT, r2 = dragSt.stepUnit(dt, now, reduce)
+		rem = combinePaintRem(r1, r2)
 	} else {
 		hoverT = hoverSt.alpha
 		dragT = dragSt.alpha
@@ -654,8 +654,8 @@ func drawSplitDragHandle(p *ui.Painter, sp ui.Element, splitR, firstR ui.Rect, r
 		W: handleW,
 		H: handleH,
 	}, drawCol, handleW*0.5)
-	if live && needFrame {
-		p.After(16 * time.Millisecond)
+	if live && rem > 0 {
+		requestPaintStep(p, rem)
 	}
 }
 

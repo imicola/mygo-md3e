@@ -386,7 +386,7 @@ func bottomSheetPanel(c *ui.Context, th *Theme, height float32, label string, o 
 				live := pill.Valid() && handleRow.Valid()
 				reduce := thReduce || p.Preferences().ReduceMotion
 				var hoverT, dragT float32
-				var needFrame bool
+				var rem time.Duration
 				if live && interactiveHandle && rectIntersects(r, p.Visible()) {
 					now := p.Now()
 					ht := float32(0)
@@ -397,10 +397,10 @@ func bottomSheetPanel(c *ui.Context, th *Theme, height float32, label string, o 
 					if dragActive {
 						dt = 1
 					}
-					var m1, m2 bool
-					hoverT, m1 = hoverSt.step(ht, now, reduce)
-					dragT, m2 = dragSt.step(dt, now, reduce)
-					needFrame = m1 || m2
+					var r1, r2 time.Duration
+					hoverT, r1 = hoverSt.stepUnit(ht, now, reduce)
+					dragT, r2 = dragSt.stepUnit(dt, now, reduce)
+					rem = combinePaintRem(r1, r2)
 				} else {
 					hoverT = hoverSt.alpha
 					dragT = dragSt.alpha
@@ -414,8 +414,8 @@ func bottomSheetPanel(c *ui.Context, th *Theme, height float32, label string, o 
 				}
 				cx, cy := r.X+r.W/2, r.Y+r.H/2
 				p.Fill(ui.Rect{X: cx - w/2, Y: cy - h/2, W: w, H: h}, col, h/2)
-				if live && needFrame {
-					p.After(16 * time.Millisecond)
+				if live && rem > 0 {
+					requestPaintStep(p, rem)
 				}
 			})
 		})

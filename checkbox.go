@@ -1,8 +1,6 @@
 package md3e
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/motion"
@@ -254,9 +252,9 @@ func buildCheckbox(c *ui.Context, el ui.Element, on, mixed bool, o CheckboxOptio
 				haloSt.reset()
 			}
 			rm := thReduceMotion || p.Preferences().ReduceMotion
-			halo, needFrame := haloSt.step(targetHalo, p.Now(), rm)
-			if needFrame && rectIntersects(r, p.Visible()) {
-				p.After(16 * time.Millisecond)
+			halo, rem := haloSt.step(targetHalo, p.Now(), rm)
+			if rem > 0 && rectIntersects(r, p.Visible()) {
+				requestPaintStep(p, rem)
 			}
 			paintCfg := paintSnap
 			paintCfg.halo = clampF32(halo, 0, 1)
@@ -288,10 +286,9 @@ func drawCheckbox(p *ui.Painter, r ui.Rect, s checkboxPaint, mark *ui.Path) {
 			rp.active = false
 		} else {
 			t := float32(elapsed) / float32(radioRippleTime)
-			inv := 1 - t
-			grow := 1 - inv*inv*inv
+			grow := easeCurveO(t)
 			waveR := 5 + (haloR-5)*grow
-			alpha := float32(tokens.StatePressedOpacity) * 1.4 * inv
+			alpha := float32(tokens.StatePressedOpacity) * 1.4 * (1 - easeCurveI(t))
 			ox, oy := r.X+rp.ox, r.Y+rp.oy
 			clip := ui.Rect{X: cx - haloR, Y: cy - haloR, W: 2 * haloR, H: 2 * haloR}
 			p.Clip(clip, haloR, func() {
@@ -299,7 +296,7 @@ func drawCheckbox(p *ui.Painter, r ui.Rect, s checkboxPaint, mark *ui.Path) {
 					s.haloInk.Alpha(alpha), waveR)
 			})
 			if rectIntersects(r, p.Visible()) {
-				p.After(16 * time.Millisecond)
+				requestPaintStep(p, radioRippleTime-elapsed)
 			}
 		}
 	}

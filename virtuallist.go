@@ -1,8 +1,6 @@
 package md3e
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/tokens"
@@ -600,7 +598,7 @@ func attachVirtualListRowFeedback(
 
 		focused := rowShell.FocusVisible() || rowShell.FocusWithin()
 		targetAlpha := resolveStateLayerTarget(false, false, pressed, reduceMotion, focused, hovered)
-		layerAlpha, needFrame := st.ripple.halo.step(targetAlpha, now, reduceMotion)
+		layerAlpha, minRem := st.ripple.halo.step(targetAlpha, now, reduceMotion)
 		st.lastAlpha = layerAlpha
 
 		var stackWaves [virtualListMaxActiveRipples]evaluatedWave
@@ -611,12 +609,10 @@ func attachVirtualListRowFeedback(
 				w := st.ripple.waves[i]
 				ox := clampF32(w.ox, 0, rect.W)
 				oy := clampF32(w.oy, 0, rect.H)
-				curR, enterAlpha, fadeAlpha, animating, alive := evalRippleWave(&w, ox, oy, rect, now)
+				curR, enterAlpha, fadeAlpha, waveRem, alive := evalRippleWave(&w, ox, oy, rect, now)
 				if alive && fadeAlpha > 0.001 {
 					kept = append(kept, w)
-					if animating {
-						needFrame = true
-					}
+					minRem = combinePaintRem(minRem, waveRem)
 					if waveAlpha := float32(tokens.StatePressedOpacity) * enterAlpha * fadeAlpha; waveAlpha > 0.001 && curR > 0 {
 						wavesToDraw = append(wavesToDraw, evaluatedWave{
 							ox:        ox,
@@ -630,8 +626,8 @@ func attachVirtualListRowFeedback(
 			st.ripple.waves = kept
 		}
 
-		if needFrame && rectIntersects(rect, p.Visible()) {
-			p.After(16 * time.Millisecond)
+		if minRem > 0 && rectIntersects(rect, p.Visible()) {
+			requestPaintStep(p, minRem)
 		}
 		if layerAlpha <= 0.001 && len(wavesToDraw) == 0 {
 			return

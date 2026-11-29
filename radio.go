@@ -17,7 +17,7 @@ const (
 	radioDotSize      = 10
 	radioTouchTarget  = 40
 	radioHaloDiameter = 40
-	radioRippleTime   = 320 * time.Millisecond
+	radioRippleTime   = rippleExpandDuration
 )
 
 // RadioOptions configures Radio. The zero value is an enabled radio button
@@ -185,9 +185,9 @@ func Radio[T comparable](c *ui.Context, selected *T, value T, label string, opts
 				haloSt.reset()
 			}
 			rm := thReduceMotion || p.Preferences().ReduceMotion
-			halo, needFrame := haloSt.step(targetHalo, p.Now(), rm)
-			if needFrame && rectIntersects(r, p.Visible()) {
-				p.After(16 * time.Millisecond)
+			halo, rem := haloSt.step(targetHalo, p.Now(), rm)
+			if rem > 0 && rectIntersects(r, p.Visible()) {
+				requestPaintStep(p, rem)
 			}
 			paintCfg := paintSnap
 			paintCfg.halo = clampF32(halo, 0, 1)
@@ -236,10 +236,9 @@ func drawRadio(p *ui.Painter, r ui.Rect, s radioPaint) {
 			rp.active = false
 		} else {
 			t := float32(elapsed) / float32(radioRippleTime)
-			inv := 1 - t
-			grow := 1 - inv*inv*inv
+			grow := easeCurveO(t)
 			waveR := 6 + (radius-6)*grow
-			alpha := float32(tokens.StatePressedOpacity) * 1.4 * inv
+			alpha := float32(tokens.StatePressedOpacity) * 1.4 * (1 - easeCurveI(t))
 			ox, oy := r.X+rp.ox, r.Y+rp.oy
 			clip := ui.Rect{X: cx - radius, Y: cy - radius, W: 2 * radius, H: 2 * radius}
 			p.Clip(clip, radius, func() {
@@ -247,7 +246,7 @@ func drawRadio(p *ui.Painter, r ui.Rect, s radioPaint) {
 					s.haloInk.Alpha(alpha), waveR)
 			})
 			if rectIntersects(r, p.Visible()) {
-				p.After(16 * time.Millisecond)
+				requestPaintStep(p, radioRippleTime-elapsed)
 			}
 		}
 	}

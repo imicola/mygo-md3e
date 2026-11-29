@@ -413,3 +413,223 @@ func TestKeyframeRouterMidTransitionCancelBoundary(t *testing.T) {
 		t.Fatal("Router left pending frames after TransitionNone settle")
 	}
 }
+
+func TestKeyframeChoreographyCurvesAndPaintRamp(t *testing.T) {
+	// 1. Pure zero-init Bezier helpers match reference cubicBezierY and sanitize non-finite inputs.
+	curves := []struct {
+		name           string
+		fn             ui.Easing
+		x1, y1, x2, y2 float64
+	}{
+		{"O", easeCurveO, 0.20, 0, 0, 1},
+		{"I", easeCurveI, 0.40, 0, 1, 1},
+		{"S", easeCurveS, 0.20, 0, 0.20, 1},
+	}
+	for _, tc := range curves {
+		for _, f := range []float64{0, 0.25, 0.5, 0.75, 1.0} {
+			got := float64(tc.fn(float32(f)))
+			want := cubicBezierY(tc.x1, tc.y1, tc.x2, tc.y2, f)
+			if math.Abs(got-want) > 1e-4 {
+				t.Fatalf("easeCurve%s(%.2f) = %.6f, want %.6f", tc.name, f, got, want)
+			}
+		}
+		if tc.fn(float32(math.NaN())) != 0 || tc.fn(float32(math.Inf(-1))) != 0 || tc.fn(float32(math.Inf(1))) != 1 {
+			t.Fatalf("easeCurve%s failed non-finite sanitization", tc.name)
+		}
+	}
+
+	// 2. paintRamp enter 140ms O, leave 180ms O, and proportional mid-flight reversal.
+	var r paintRamp
+	t0 := time.Unix(1000, 0)
+	v0, rem0 := r.sample(t0, 0.08, false)
+	if v0 != 0 || rem0 != 140*time.Millisecond {
+		t.Fatalf("ramp start = (%.4f, %v), want (0, 140ms)", v0, rem0)
+	}
+	for _, f := range []float64{0.25, 0.5, 0.75, 1.0} {
+		at := t0.Add(time.Duration(math.Round(float64(140*time.Millisecond) * f)))
+		v, rem := r.sample(at, 0.08, false)
+		want := 0.08 * cubicBezierY(0.20, 0, 0, 1, f)
+		if math.Abs(float64(v)-want) > 1e-4 {
+			t.Fatalf("ramp enter f=%.2f got %.5f, want %.5f", f, v, want)
+		}
+		if f == 1.0 && rem != 0 {
+			t.Fatalf("ramp enter at D still has rem=%v", rem)
+		}
+	}
+	// Leave from 0.08 -> 0 over 180ms O.
+	tLeave := t0.Add(200 * time.Millisecond)
+	vL0, remL0 := r.sample(tLeave, 0, false)
+	if math.Abs(float64(vL0)-0.08) > 1e-5 || remL0 != 180*time.Millisecond {
+		t.Fatalf("ramp leave start = (%.4f, %v), want (0.08, 180ms)", vL0, remL0)
+	}
+	for _, f := range []float64{0.25, 0.5, 0.75, 1.0} {
+		at := tLeave.Add(time.Duration(math.Round(float64(180*time.Millisecond) * f)))
+		v, rem := r.sample(at, 0, false)
+		want := 0.08 * (1 - cubicBezierY(0.20, 0, 0, 1, f))
+		if math.Abs(float64(v)-want) > 1e-4 {
+			t.Fatalf("ramp leave f=%.2f got %.5f, want %.5f", f, v, want)
+		}
+		if f == 1.0 && rem != 0 {
+			t.Fatalf("ramp leave at D still has rem=%v", rem)
+		}
+	}
+	// Mid-flight reversal at 35ms (cur ≈ 0.0486) back to 0: no jump and proportional duration (~109ms).
+	tRevStart := t0.Add(500 * time.Millisecond)
+	_, _ = r.sample(tRevStart, 0.08, false)
+	midVal, _ := r.sample(tRevStart.Add(35*time.Millisecond), 0.08, false)
+	revVal, revRem := r.sample(tRevStart.Add(35*time.Millisecond), 0, false)
+	if math.Abs(float64(revVal-midVal)) > 1e-5 {
+		t.Fatalf("mid-flight reversal jumped from %.5f to %.5f", midVal, revVal)
+	}
+	if revRem < 95*time.Millisecond || revRem > 120*time.Millisecond {
+		t.Fatalf("mid-flight reversal scaled duration = %v, want ~109ms", revRem)
+	}
+	endVal, endRem := r.sample(tRevStart.Add(35*time.Millisecond+revRem), 0, false)
+	if endVal != 0 || endRem != 0 {
+		t.Fatalf("mid-flight reversal did not settle at scaled end: val=%.5f rem=%v", endVal, endRem)
+	}
+
+	// 3. staggerDelay clamping.
+	if staggerDelay(-1) != 0 || staggerDelay(0) != 0 || staggerDelay(3) != 60*time.Millisecond || staggerDelay(10) != 120*time.Millisecond {
+		t.Fatalf("unexpected staggerDelay values: %v %v %v %v", staggerDelay(-1), staggerDelay(0), staggerDelay(3), staggerDelay(10))
+	}
+}
+
+func TestKeyframeL1StateLayerRippleSweepAndMidReduceMotion(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	bg := ui.RGB(255, 255, 255)
+	ink := ui.RGB(0, 0, 0)
+
+	// 1. StateLayer 140ms O enter & 180ms O leave quarter-point pixel sampling + mid-reversal.
+	builds := 0
+	tt := ui.NewTester(func(c *ui.Context) {
+		builds++
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(220, 120).Background(bg).Padding(20).Children(func() {
+				s := Surface(c, SurfaceOptions{Color: bg}).Size(180, 80)
+				AttachStateLayer(c, s, StateLayerOptions{Color: ink})
+			})
+		})
+	}, 220, 120)
+	tt.Frame()
+
+	tt.Move(110, 60)
+	enterBuilds := builds
+	sampleKeyframes(tt, 140*time.Millisecond, keyframeQuarterFracs, func(absT time.Duration, frac float64, img *image.RGBA) {
+		wantA := 0.08 * cubicBezierY(0.20, 0, 0, 1, frac)
+		assertCompositedAlphaNear(t, "StateLayer enter "+absT.String(), img.RGBAAt(110, 60), ink, bg, wantA, 2)
+	})
+	if builds != enterBuilds {
+		t.Fatalf("StateLayer enter caused %d rebuilds during Advance, want 0", builds-enterBuilds)
+	}
+	if tt.FramePending() {
+		t.Fatal("StateLayer enter did not settle")
+	}
+
+	tt.Move(2, 2)
+	leaveBuilds := builds
+	sampleKeyframes(tt, 180*time.Millisecond, keyframeQuarterFracs, func(absT time.Duration, frac float64, img *image.RGBA) {
+		wantA := 0.08 * (1 - cubicBezierY(0.20, 0, 0, 1, frac))
+		assertCompositedAlphaNear(t, "StateLayer leave "+absT.String(), img.RGBAAt(110, 60), ink, bg, wantA, 2)
+	})
+	if builds != leaveBuilds {
+		t.Fatalf("StateLayer leave caused %d rebuilds during Advance, want 0", builds-leaveBuilds)
+	}
+	if tt.FramePending() {
+		t.Fatal("StateLayer leave did not settle")
+	}
+
+	// Mid-hover dynamic Preferences.ReduceMotion toggle: snaps immediately with zero lingering frames.
+	tt.Move(110, 60)
+	tt.Advance(35 * time.Millisecond)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	assertCompositedAlphaNear(t, "StateLayer mid-toggle ReduceMotion", tt.Image().RGBAAt(110, 60), ink, bg, 0.08, 2)
+	assertReduceMotionZeroFrames(t, tt, 250*time.Millisecond)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: false})
+	tt.Move(2, 2)
+	tt.Advance(220 * time.Millisecond)
+
+	// 2. Ripple 220ms O expand & 120ms I release fade quarter-point sampling.
+	ripTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(220, 120).Background(bg).Padding(20).Children(func() {
+				s := Surface(c, SurfaceOptions{Color: bg}).Size(180, 80)
+				AttachRipple(c, s, StateLayerOptions{Color: ink})
+			})
+		})
+	}, 220, 120)
+	ripTT.Frame()
+	// Move out of hover before pressing? Press moves pointer onto (40, 60), so hover is 0.08 too.
+	// Hold for 240ms so both hover (140ms) and ripple expand (220ms) fully settle.
+	ripTT.Press(40, 60)
+	ripTT.Advance(240 * time.Millisecond)
+	// Interior plateau pixel (110, 60) is within the radial gradient's 0..0.80 full-alpha band,
+	// covered by both hover (0.08) and ripple (0.10).
+	farHeldAlpha := invertCompositedAlpha(ripTT.Image().RGBAAt(110, 60), ink, bg)
+	if farHeldAlpha < 0.16 {
+		t.Fatalf("held ripple after 240ms did not cover interior plateau: alpha=%.3f", farHeldAlpha)
+	}
+	// Release in place (hover stays constant at 0.08 while ripple decays 0.10 -> 0 over 120ms I).
+	ripTT.Release(40, 60)
+	sampleKeyframes(ripTT, 120*time.Millisecond, keyframeQuarterFracs, func(absT time.Duration, frac float64, img *image.RGBA) {
+		waveA := 0.10 * (1 - cubicBezierY(0.40, 0, 1, 1, frac))
+		// Porter-Duff source-over: 0.08 state layer then waveA ripple on white -> combined = 1 - (1-0.08)*(1-waveA).
+		wantA := 1 - (1-0.08)*(1-waveA)
+		assertCompositedAlphaNear(t, "Ripple release "+absT.String(), img.RGBAAt(110, 60), ink, bg, wantA, 2)
+	})
+	if ripTT.FramePending() {
+		t.Fatal("Ripple release did not settle at t=120ms")
+	}
+
+	// 3. 20-button rapid pointer sweep: 0 view rebuilds during Advance, settles cleanly.
+	sweepBuilds := 0
+	sweepTT := ui.NewTester(func(c *ui.Context) {
+		sweepBuilds++
+		ThemeScope(c, th, func() {
+			ui.Column(c).Size(240, 900).Background(canvasRGB).Padding(8).Gap(4).Children(func() {
+				for i := range 20 {
+					Button(c.Key(i), "Item")
+				}
+			})
+		})
+	}, 240, 900)
+	sweepTT.Advance(200 * time.Millisecond)
+	for i := range 20 {
+		sweepTT.Move(80, float32(28+i*44))
+		afterMove := sweepBuilds
+		sweepTT.Advance(16 * time.Millisecond)
+		if sweepBuilds != afterMove {
+			t.Fatalf("button %d hover Advance triggered %d view rebuilds, want 0", i, sweepBuilds-afterMove)
+		}
+	}
+	sweepTT.Move(2, 2)
+	afterSweep := sweepBuilds
+	sweepTT.Advance(250 * time.Millisecond)
+	if sweepBuilds != afterSweep {
+		t.Fatalf("post-sweep decay triggered %d rebuilds, want 0", sweepBuilds-afterSweep)
+	}
+	if sweepTT.FramePending() {
+		t.Fatal("20-button sweep left FramePending() == true")
+	}
+
+	// 4. Offscreen scroll-out stops paint-layer ticks cleanly.
+	offTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Scroll(c).Size(200, 100).Children(func() {
+				ui.Column(c).Gap(8).Children(func() {
+					Button(c.Key("top"), "TopBtn")
+					ui.Box(c).Size(180, 400).Shrink(0)
+				})
+			})
+		})
+	}, 200, 100)
+	offTT.Advance(100 * time.Millisecond)
+	topBtn := buttonInfo(t, offTT, ui.RoleButton, "TopBtn")
+	offTT.Move(center(topBtn.Bounds))
+	offTT.Advance(24 * time.Millisecond)
+	offTT.Scroll(100, 50, 0, -240)
+	offTT.Advance(240 * time.Millisecond)
+	if offTT.FramePending() {
+		t.Fatal("offscreen hovered button left FramePending() == true")
+	}
+}

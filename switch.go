@@ -1,8 +1,6 @@
 package md3e
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/internal/mdicon"
@@ -177,9 +175,9 @@ func Switch(c *ui.Context, on *bool, opts ...SwitchOptions) ui.Element {
 			if disabled {
 				haloSt.reset()
 			}
-			halo, needFrame := haloSt.step(targetHalo, p.Now(), thReduceMotion || p.Preferences().ReduceMotion)
-			if needFrame && rectIntersects(r, p.Visible()) {
-				p.After(16 * time.Millisecond)
+			halo, rem := haloSt.step(targetHalo, p.Now(), thReduceMotion || p.Preferences().ReduceMotion)
+			if rem > 0 && rectIntersects(r, p.Visible()) {
+				requestPaintStep(p, rem)
 			}
 			paintCfg := paintSnap
 			paintCfg.halo = clampF32(halo, 0, 1)

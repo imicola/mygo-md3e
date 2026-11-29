@@ -1,8 +1,6 @@
 package md3e
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/motion"
@@ -256,9 +254,9 @@ func Card(c *ui.Context, content func(), opts ...CardOptions) ui.Element {
 				if el.Hovered() && !el.Pressed() {
 					target = 1
 				}
-				t, needFrame := hoverSt.step(target, p.Now(), thReduce || p.Preferences().ReduceMotion)
-				if needFrame {
-					p.After(16 * time.Millisecond)
+				t, rem := hoverSt.stepUnit(target, p.Now(), thReduce || p.Preferences().ReduceMotion)
+				if rem > 0 {
+					requestPaintStep(p, rem)
 				}
 				if t > 0.005 {
 					paintHoverElevationDelta(p, r, drawRadius, shadowCol, baseSpec, hoverSpec, t)

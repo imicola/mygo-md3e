@@ -4,7 +4,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -179,9 +178,9 @@ func Slider(c *ui.Context, value *float64, lo, hi float64, opts ...SliderOptions
 		if disabled {
 			haloSt.reset()
 		}
-		alpha, needFrame := haloSt.step(targetHalo, p.Now(), thReduceMotion || p.Preferences().ReduceMotion)
-		if needFrame && rectIntersects(r, p.Visible()) {
-			p.After(16 * time.Millisecond)
+		alpha, rem := haloSt.step(targetHalo, p.Now(), thReduceMotion || p.Preferences().ReduceMotion)
+		if rem > 0 && rectIntersects(r, p.Visible()) {
+			requestPaintStep(p, rem)
 		}
 		paintCfg := paintSnap
 		paintCfg.halo = clampF32(alpha, 0, 1)
@@ -832,10 +831,10 @@ func RangeSlider(c *ui.Context, low, high *float64, lo, hi float64, opts ...Rang
 		}
 		rm := thReduceMotion || p.Preferences().ReduceMotion
 		now := p.Now()
-		lowAlpha, lowNeed := halosSt.low.step(lowTarget, now, rm)
-		highAlpha, highNeed := halosSt.high.step(highTarget, now, rm)
-		if (lowNeed || highNeed) && rectIntersects(r, p.Visible()) {
-			p.After(16 * time.Millisecond)
+		lowAlpha, lowRem := halosSt.low.step(lowTarget, now, rm)
+		highAlpha, highRem := halosSt.high.step(highTarget, now, rm)
+		if rem := combinePaintRem(lowRem, highRem); rem > 0 && rectIntersects(r, p.Visible()) {
+			requestPaintStep(p, rem)
 		}
 		paintCfg := paintSnap
 		paintCfg.lowHalo = clampF32(lowAlpha, 0, 1)

@@ -400,13 +400,13 @@ func ActionTile(c *ui.Context, title string, opts ...ActionTileOptions) ui.Eleme
 				live := el.Valid() && chevEl.Valid()
 				reduce := thReduce || p.Preferences().ReduceMotion
 				var t float32
-				var more bool
+				var rem time.Duration
 				if live && !disabled && rectIntersects(r, p.Visible()) {
 					target := float32(0)
 					if el.Hovered() {
 						target = 1
 					}
-					t, more = chevHover.step(target, p.Now(), reduce)
+					t, rem = chevHover.stepUnit(target, p.Now(), reduce)
 				} else {
 					t = chevHover.alpha
 				}
@@ -416,8 +416,8 @@ func ActionTile(c *ui.Context, title string, opts ...ActionTileOptions) ui.Eleme
 					ink = subInk.MixOklab(titleInk, 0.5*t)
 				}
 				chev(p, ui.Rect{X: r.X + dx, Y: r.Y, W: r.W, H: r.H}, ink)
-				if live && more {
-					p.After(16 * time.Millisecond)
+				if live && rem > 0 {
+					requestPaintStep(p, rem)
 				}
 			})
 		}

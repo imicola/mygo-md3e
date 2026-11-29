@@ -527,10 +527,10 @@ func titleBarCloseButton(c *ui.Context, th *Theme, w, h float32, fg ui.Color) ui
 				}
 				focused = btn.FocusVisible()
 			}
-			var needFrame bool
-			t, needFrame = hoverSt.step(target, p.Now(), thReduce || p.Preferences().ReduceMotion)
-			if needFrame && rectIntersects(r, p.Visible()) {
-				p.After(16 * time.Millisecond)
+			var rem time.Duration
+			t, rem = hoverSt.stepUnit(target, p.Now(), thReduce || p.Preferences().ReduceMotion)
+			if rem > 0 && rectIntersects(r, p.Visible()) {
+				requestPaintStep(p, rem)
 			}
 		} else {
 			t = hoverSt.alpha

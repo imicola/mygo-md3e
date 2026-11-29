@@ -422,9 +422,9 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 		}
 		reduceMotion := thReduce || p.Preferences().ReduceMotion
 		var hoverT float32
-		var hoverMore bool
+		var hoverRem time.Duration
 		if live {
-			hoverT, hoverMore = hoverSt.step(targetHover, p.Now(), reduceMotion)
+			hoverT, hoverRem = hoverSt.stepUnit(targetHover, p.Now(), reduceMotion)
 		} else {
 			hoverT = hoverSt.alpha
 		}
@@ -555,8 +555,8 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 		if drawLabel != "" {
 			drawTextFieldLabel(p, r, drawLabel, labelW, curLabelInk, style, labelT, anchor, floatCenter, restCenterOffset, clipR, rtl)
 		}
-		if live && hoverMore {
-			p.After(16 * time.Millisecond)
+		if live && hoverRem > 0 && rectIntersects(r, p.Visible()) {
+			requestPaintStep(p, hoverRem)
 		}
 	})
 
