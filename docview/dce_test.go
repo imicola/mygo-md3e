@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -28,7 +29,7 @@ func TestZeroBloatDeadCodeElimination(t *testing.T) {
 
 		modText := strings.Replace(string(goModBytes), "module github.com/imicola/mygo-md3e", "module docviewdcecheck", 1)
 		modText += "\nrequire github.com/imicola/mygo-md3e v0.0.0\n"
-		modText += "replace github.com/imicola/mygo-md3e => " + repoRoot + "\n"
+		modText += "replace github.com/imicola/mygo-md3e => " + strconv.Quote(repoRoot) + "\n"
 
 		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(modText), 0o600); err != nil {
 			t.Fatalf("write go.mod: %v", err)

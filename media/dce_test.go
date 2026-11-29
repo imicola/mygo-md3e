@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -29,7 +31,7 @@ func TestZeroBloatDeadCodeElimination(t *testing.T) {
 		// Preserve all direct & indirect requires from root go.mod so -mod=readonly matches go.sum offline.
 		modText := strings.Replace(string(goModBytes), "module github.com/imicola/mygo-md3e", "module dcecheck", 1)
 		modText += "\nrequire github.com/imicola/mygo-md3e v0.0.0\n"
-		modText += "replace github.com/imicola/mygo-md3e => " + repoRoot + "\n"
+		modText += "replace github.com/imicola/mygo-md3e => " + strconv.Quote(repoRoot) + "\n"
 
 		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(modText), 0o600); err != nil {
 			t.Fatalf("write go.mod: %v", err)
@@ -87,7 +89,8 @@ func main() {
 		}
 	}
 
-	// 2. Binary using media.NetImage alone must NOT link ui/video or tokens.SeedFromImage.
+	// 2. Binary using media.NetImage alone must NOT link ui/video decoders,
+	// media.VideoPlayer, or tokens.SeedFromImage.
 	netImageOnlyNM := buildAndInspectNM("netimage_only", `package main
 
 import (
@@ -106,11 +109,38 @@ func main() {
 }
 `)
 	for _, forbidden := range []string{
-		"github.com/egoist/mygo/ui/video",
 		"tokens.SeedFromImage",
+		"media.VideoPlayer",
+		"media.AudioPlayerCard",
+		"media.MiniPlayer",
+		"github.com/egoist/mygo/ui/video.Open",
 	} {
 		if strings.Contains(netImageOnlyNM, forbidden) {
 			t.Fatalf("media.NetImage-only binary linked forbidden symbol %q", forbidden)
+		}
+	}
+	// On Windows, upstream github.com/egoist/mygo/ui/video/mf_windows.go defines
+	// package-level syscall.NewLazyDLL vars, so Go emits a minimal init task for
+	// ui/video whenever package media is imported. Verify no other ui/video
+	// symbol leaks on Windows, and zero ui/video symbols exist on other OSes.
+	for line := range strings.SplitSeq(netImageOnlyNM, "\n") {
+		if !strings.Contains(line, "github.com/egoist/mygo/ui/video") {
+			continue
+		}
+		if runtime.GOOS != "windows" {
+			t.Fatalf("media.NetImage-only binary linked forbidden ui/video symbol: %s", strings.TrimSpace(line))
+		}
+		fields := strings.Fields(line)
+		sym := fields[len(fields)-1]
+		switch sym {
+		case "github.com/egoist/mygo/ui/video..inittask",
+			"github.com/egoist/mygo/ui/video.init",
+			"github.com/egoist/mygo/ui/video.mfplat",
+			"github.com/egoist/mygo/ui/video.ole32",
+			"github.com/egoist/mygo/ui/video.oleaut32",
+			"github.com/egoist/mygo/ui/video.shlwapi":
+		default:
+			t.Fatalf("media.NetImage-only binary linked unexpected ui/video symbol on Windows: %s", sym)
 		}
 	}
 }
