@@ -66,16 +66,23 @@ type TreeViewOptions struct {
 }
 
 type (
-	treeAutoNodeKey  struct{ i int }
-	treeNodeOpenKey  struct{}
-	treeRowKey       struct{}
-	treeRowInitKey   struct{}
-	treeSelectMixKey struct{}
-	treeArrowKey     struct{}
-	treeArrowInitKey struct{}
-	treeChevronDegKey struct{}
-	treeArrowHoverKey struct{}
+	treeAutoNodeKey    struct{ i int }
+	treeNodeOpenKey    struct{}
+	treeBranchStateKey struct{}
+	treeRowKey         struct{}
+	treeRowInitKey     struct{}
+	treeSelectMixKey   struct{}
+	treeArrowKey       struct{}
+	treeArrowInitKey   struct{}
+	treeChevronDegKey  struct{}
+	treeArrowHoverKey  struct{}
 )
+
+type treeBranchState struct {
+	wasExpanded   bool
+	hadChildFocus bool
+	ghostCancel   ghostCancelBoolState
+}
 
 type treeArrowInit struct {
 	set     bool
@@ -199,8 +206,9 @@ func TreeView(c *ui.Context, nodes []TreeNode, opts ...TreeViewOptions) ui.Eleme
 	}
 
 	tree.Root.Children(func() {
+		branchDir := 0
 		for i := range nodes {
-			buildTreeNode(c, th, cs, tree, &nodes[i], i, o, m, disabledAll, rtl)
+			buildTreeNode(c, th, cs, tree, &nodes[i], i, o, m, disabledAll, rtl, &branchDir)
 		}
 	})
 	return tree.Root
@@ -217,16 +225,34 @@ func buildTreeNode(
 	m treeMetrics,
 	parentDisabled bool,
 	rtl bool,
+	siblingDir *int,
 ) {
+	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
 	slotKey := treeSlotKey(n.Key, idx)
 	slot := ui.Column(c.Key(slotKey)).
 		Role(ui.RoleNone).
 		FillWidth().
-		Gap(m.rowGap).
 		DimDisabled(false).
 		Disabled(n.Disabled)
 
+	if reduce {
+		slot.Transition(instantElementTransition())
+	} else if siblingDir != nil && *siblingDir < 0 {
+		slot.Transition(ui.ElementTransition{
+			Position: true,
+			Duration: structuralCollapseDur,
+			Ease:     easeCurveI,
+		})
+	} else {
+		slot.Transition(ui.ElementTransition{
+			Position: true,
+			Duration: structuralExpandDur,
+			Ease:     easeCurveS,
+		})
+	}
+
 	nodeDisabled := parentDisabled || n.Disabled || slot.IsDisabled()
+	br := localPtr(slot, treeBranchStateKey{}, func() *treeBranchState { return &treeBranchState{} })
 
 	slot.Children(func() {
 		openPtr := n.Open
@@ -443,49 +469,81 @@ func buildTreeNode(
 		}
 
 		if branch {
-			groupCol := item.Group(func() {
-				for ci := range n.Children {
-					buildTreeNode(c, th, cs, tree, &n.Children[ci], ci, o, m, nodeDisabled, rtl)
+			if br.wasExpanded && !expanded {
+				if siblingDir != nil {
+					*siblingDir = -1
 				}
-			})
-			if groupCol.Valid() {
-				groupCol.FillWidth().Gap(m.rowGap)
-				if !(th.ReduceMotion || c.Preferences().ReduceMotion) {
-					groupCol.Transition(ui.ElementTransition{
-						Duration: 110 * time.Millisecond,
-						Enter:    &ui.Motion{Opacity: 0, Y: -4},
-					})
+				// Evacuate keyboard focus from any collapsing descendant back to this branch's row.
+				if !disabled && (br.hadChildFocus || (slot.FocusWithin() && !item.Row.Focused())) {
+					item.Row.Focus()
 				}
-				if o.ShowIndentGuides && len(n.Children) > 0 {
-					guideOffset := m.padStart + float32(depth)*m.indentStep + m.arrowSize/2
-					guideCol := cs.OutlineVariant
-					if th.Contrast >= tokens.ContrastHigh && cs.Outline.A > 0 {
-						guideCol = cs.Outline
-					}
-					if disabled {
-						guideCol = cs.OnSurface.Alpha(float32(tokens.DisabledContainerOpacity))
-					}
-					groupCol.DrawOver(func(p *ui.Painter, r ui.Rect) {
-						if !isPositiveFiniteF32(r.W) || !isPositiveFiniteF32(r.H) || guideCol.A == 0 {
-							return
-						}
-						lineH := r.H - 4
-						if lineH <= 0 {
-							return
-						}
-						x := r.X + guideOffset
-						if rtl {
-							x = r.X + r.W - guideOffset
-						}
-						p.Fill(ui.Rect{
-							X: x - 0.5,
-							Y: r.Y + 2,
-							W: 1,
-							H: lineH,
-						}, guideCol, 0)
-					})
+			} else if !br.wasExpanded && expanded {
+				if siblingDir != nil {
+					*siblingDir = 1
 				}
 			}
+			br.wasExpanded = expanded
+			if expanded {
+				br.hadChildFocus = slot.FocusWithin() && !item.Row.Focused()
+			} else {
+				br.hadChildFocus = false
+			}
+
+			gen := br.ghostCancel.step(c.Now(), expanded, reduce, structuralCollapseDur+50*time.Millisecond)
+			stage := ui.Column(c.Key(stageGenKey{gen: gen})).Role(ui.RoleNone).FillWidth()
+			stage.Children(func() {
+				childDir := 0
+				groupCol := item.Group(func() {
+					for ci := range n.Children {
+						buildTreeNode(c, th, cs, tree, &n.Children[ci], ci, o, m, nodeDisabled, rtl, &childDir)
+					}
+				})
+				if groupCol.Valid() {
+					groupCol.FillWidth().Padding(m.rowGap, 0, 0, 0).Gap(m.rowGap)
+					if reduce {
+						groupCol.Transition(instantElementTransition())
+					} else {
+						groupCol.Transition(ui.ElementTransition{
+							Duration:     structuralExpandDur,
+							Ease:         easeCurveS,
+							ExitDuration: structuralCollapseDur,
+							ExitEase:     easeCurveI,
+							Enter:        &ui.Motion{Collapse: true, Opacity: 1},
+							Exit:         &ui.Motion{Collapse: true, Opacity: 1},
+						})
+					}
+					if o.ShowIndentGuides && len(n.Children) > 0 {
+						guideOffset := m.padStart + float32(depth)*m.indentStep + m.arrowSize/2
+						guideCol := cs.OutlineVariant
+						if th.Contrast >= tokens.ContrastHigh && cs.Outline.A > 0 {
+							guideCol = cs.Outline
+						}
+						if disabled {
+							guideCol = cs.OnSurface.Alpha(float32(tokens.DisabledContainerOpacity))
+						}
+						guideTop := m.rowGap + 2
+						groupCol.DrawOver(func(p *ui.Painter, r ui.Rect) {
+							if !isPositiveFiniteF32(r.W) || !isPositiveFiniteF32(r.H) || guideCol.A == 0 {
+								return
+							}
+							lineH := r.H - guideTop - 2
+							if lineH <= 0 {
+								return
+							}
+							x := r.X + guideOffset
+							if rtl {
+								x = r.X + r.W - guideOffset
+							}
+							p.Fill(ui.Rect{
+								X: x - 0.5,
+								Y: r.Y + guideTop,
+								W: 1,
+								H: lineH,
+							}, guideCol, 0)
+						})
+					}
+				}
+			})
 		}
 	})
 }

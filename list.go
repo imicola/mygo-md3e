@@ -251,6 +251,23 @@ func listRow(c *ui.Context, th *Theme, st listStyle, item *ListItem, i, n int, o
 	if interactive {
 		row.AccessSelected(selected)
 	}
+	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
+	if reduce {
+		row.Transition(instantElementTransition())
+	} else {
+		// Single-clock ownership: restrict ElementTransition to Position and Height
+		// so Background color remains driven exclusively by animateEffect below.
+		row.Transition(ui.ElementTransition{
+			Position:     true,
+			Height:       true,
+			Duration:     structuralExpandDur,
+			Ease:         easeCurveS,
+			ExitDuration: structuralCollapseDur,
+			ExitEase:     easeCurveI,
+			Enter:        &ui.Motion{Collapse: true, Opacity: 0},
+			Exit:         &ui.Motion{Collapse: true, Opacity: 0},
+		})
+	}
 
 	var radii [4]float32
 	if o.Segmented || interactive {

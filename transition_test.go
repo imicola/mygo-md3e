@@ -171,7 +171,8 @@ func TestPageTransitionSharedAxisDirectionRTLAndAnimatedContent(t *testing.T) {
 	if !ttY.FramePending() {
 		t.Fatal("SharedAxisY forward switch did not start animation")
 	}
-	ttY.Advance(32 * time.Millisecond)
+	// Sample at 50ms (mid-flight of both DefaultSpatial enter and 120ms Curve I accelerating exit).
+	ttY.Advance(50 * time.Millisecond)
 	liveFwd, ok := ttY.AccessByRole(ui.RoleRegion, "LivePage")
 	if !ok {
 		t.Fatal("entering LivePage missing mid-transition")
@@ -197,7 +198,7 @@ func TestPageTransitionSharedAxisDirectionRTLAndAnimatedContent(t *testing.T) {
 	// Reverse 2 -> 0: incoming starts above (-Y), outgoing ghost exits below (+Y).
 	tab = 0
 	ttY.Frame()
-	ttY.Advance(32 * time.Millisecond)
+	ttY.Advance(50 * time.Millisecond)
 	liveRev, ok := ttY.AccessByRole(ui.RoleRegion, "LivePage")
 	if !ok {
 		t.Fatal("reversing LivePage missing mid-transition")

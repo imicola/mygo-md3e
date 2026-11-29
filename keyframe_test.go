@@ -1271,3 +1271,237 @@ func TestKeyframeL3ModalsBannerReopenAndMidReduceMotion(t *testing.T) {
 	banTT.SetPreferences(ui.Preferences{ReduceMotion: true})
 	assertReduceMotionZeroFrames(t, banTT, 250*time.Millisecond)
 }
+
+func TestKeyframeL4StructuralAndL5PageTransitions(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	bg := ui.RGB(255, 255, 255)
+
+	// 1. TreeView: 200ms S expand / 180ms I collapse moving siblings smoothly +
+	// child focus evacuation back to parent row + mid-collapse ReduceMotion cancel.
+	srcOpen := true
+	treeTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Column(c).Size(320, 260).Background(bg).Padding(12).Children(func() {
+				TreeView(c.Key("kf-tree"), []TreeNode{
+					{
+						Key:   "src",
+						Label: "src",
+						Open:  &srcOpen,
+						Children: []TreeNode{
+							{Key: "main.go", Label: "main.go"},
+							{Key: "util.go", Label: "util.go"},
+						},
+					},
+					{Key: "go.mod", Label: "go.mod"},
+					{Key: "README.md", Label: "README.md"},
+				}, TreeViewOptions{Label: "Files"})
+			})
+		})
+	}, 320, 260)
+	treeTT.Frame()
+	modOpen := treeItemInfo(t, treeTT, "go.mod")
+
+	// Focus child "main.go", then collapse "src": focus must return to "src" row,
+	// and sibling "go.mod" must glide smoothly upward over 180ms I.
+	if err := treeTT.Click("main.go"); err != nil {
+		t.Fatalf("click main.go: %v", err)
+	}
+	if !treeTT.Focused("main.go") {
+		t.Fatal("main.go did not receive focus")
+	}
+	srcOpen = false
+	treeTT.Frame()
+	if !treeTT.Focused("src") {
+		t.Fatal("collapsing TreeView branch did not return child focus to parent row src")
+	}
+	treeTT.Advance(60 * time.Millisecond)
+	modMid := treeItemInfo(t, treeTT, "go.mod")
+	treeTT.Advance(600 * time.Millisecond)
+	srcClosed := treeItemInfo(t, treeTT, "src")
+	modClosed := treeItemInfo(t, treeTT, "go.mod")
+	readmeClosed := treeItemInfo(t, treeTT, "README.md")
+	if !(modMid.Bounds.Y < modOpen.Bounds.Y && modClosed.Bounds.Y < modMid.Bounds.Y) {
+		t.Fatalf("TreeView sibling go.mod did not glide smoothly up on collapse: open=%.1f mid=%.1f closed=%.1f",
+			modOpen.Bounds.Y, modMid.Bounds.Y, modClosed.Bounds.Y)
+	}
+	branchGap := modClosed.Bounds.Y - (srcClosed.Bounds.Y + srcClosed.Bounds.H)
+	leafGap := readmeClosed.Bounds.Y - (modClosed.Bounds.Y + modClosed.Bounds.H)
+	if absF32(branchGap-leafGap) > 0.5 {
+		t.Fatalf("collapsed TreeView branch added extra vertical gap: branchGap=%.1f leafGap=%.1f", branchGap, leafGap)
+	}
+	if treeTT.FramePending() {
+		t.Fatal("TreeView collapse left pending frames")
+	}
+
+	// Re-expand and toggle ReduceMotion mid-collapse -> immediate zero pending frames.
+	srcOpen = true
+	treeTT.Frame()
+	treeTT.Advance(600 * time.Millisecond)
+	srcOpen = false
+	treeTT.Frame()
+	treeTT.Advance(40 * time.Millisecond)
+	treeTT.SetPreferences(ui.Preferences{ReduceMotion: true})
+	assertReduceMotionZeroFrames(t, treeTT, 300*time.Millisecond)
+
+	// 2. NavigationRail: DefaultSpatial width strictly clamped to [80, availW] on narrow window.
+	railExpanded := false
+	railSel := 0
+	railTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Row(c).Size(200, 320).Background(bg).Children(func() {
+				NavigationRail(c.Key("kf-rail"), []NavigationDestination{
+					{Label: "Home"},
+					{Label: "Files"},
+				}, NavigationRailOptions{
+					Selected:      &railSel,
+					Expanded:      &railExpanded,
+					ExpandedWidth: 256, // wider than 200px narrow window
+				})
+			})
+		})
+	}, 200, 320)
+	railTT.Frame()
+	railExpanded = true
+	railTT.Frame()
+	for range 35 {
+		railTT.Advance(16 * time.Millisecond)
+		nav, ok := railTT.AccessByRole(ui.RoleNavigation, "Navigation")
+		if !ok {
+			t.Fatal("NavigationRail missing during expand")
+		}
+		if nav.Bounds.W < navRailCollapsedWidth-0.5 || nav.Bounds.W > 200.5 {
+			t.Fatalf("NavigationRail width %.1f escaped clamp [80, 200] during expand", nav.Bounds.W)
+		}
+	}
+	railExpanded = false
+	railTT.Frame()
+	for range 35 {
+		railTT.Advance(16 * time.Millisecond)
+		nav, ok := railTT.AccessByRole(ui.RoleNavigation, "Navigation")
+		if !ok {
+			t.Fatal("NavigationRail missing during collapse")
+		}
+		if nav.Bounds.W < navRailCollapsedWidth-0.5 || nav.Bounds.W > 200.5 {
+			t.Fatalf("NavigationRail width %.1f escaped clamp [80, 200] during collapse", nav.Bounds.W)
+		}
+	}
+	railTT.Advance(400 * time.Millisecond)
+	if railTT.FramePending() {
+		t.Fatal("NavigationRail did not settle after collapse")
+	}
+
+	// 3. Non-virtualized List: single-clock Position+Height transition glides rows cleanly.
+	listItems := []ListItem{
+		{Key: "a", Headline: "First row"},
+		{Key: "b", Headline: "Second row"},
+		{Key: "c", Headline: "Third row"},
+	}
+	listSel := 1
+	listTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Column(c).Size(320, 260).Background(bg).Children(func() {
+				List(c.Key("kf-list"), listItems, ListOptions{
+					Segmented: true,
+					Selected:  &listSel,
+					Label:     "Items",
+				})
+			})
+		})
+	}, 320, 260)
+	listTT.Frame()
+	secondBefore, ok := listTT.AccessByRole(ui.RoleListItem, "Second row")
+	if !ok {
+		t.Fatal("Second row missing before deletion")
+	}
+	listItems = listItems[1:]
+	listSel = 0
+	listTT.Frame()
+	listTT.Advance(60 * time.Millisecond)
+	secondMid, _ := listTT.AccessByRole(ui.RoleListItem, "Second row")
+	listTT.Advance(400 * time.Millisecond)
+	secondAfter, _ := listTT.AccessByRole(ui.RoleListItem, "Second row")
+	if !(secondMid.Bounds.Y < secondBefore.Bounds.Y && secondAfter.Bounds.Y < secondMid.Bounds.Y) {
+		t.Fatalf("List row did not glide smoothly after sibling removal: before=%.1f mid=%.1f after=%.1f",
+			secondBefore.Bounds.Y, secondMid.Bounds.Y, secondAfter.Bounds.Y)
+	}
+	if listTT.FramePending() {
+		t.Fatal("List row removal left pending frames")
+	}
+
+	// 4. PageTransition FadeThrough: sequential 90ms I exit -> 180ms O scale 0.98->1 enter
+	// (zero double-page overlap!) + mid-transition dynamic ReduceMotion cancellation.
+	colA := ui.RGB(220, 40, 40)
+	colB := ui.RGB(30, 80, 220)
+	page := "A"
+	ptTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(240, 160).Background(bg).Children(func() {
+				PageTransition(c.Key("kf-pt"), page, func() {
+					col := colA
+					if page == "B" {
+						col = colB
+					}
+					ui.Box(c).Fill().Background(col)
+				}).Fill()
+			})
+		})
+	}, 240, 160)
+	ptTT.Frame()
+
+	page = "B"
+	ptTT.Frame()
+	// At t=45ms (midpoint of 90ms I exit): only outgoing colA is fading toward white bg (alpha = 1 - I(0.5) = 0.675), colB unseen!
+	ptTT.Advance(45 * time.Millisecond)
+	ptTT.Frame()
+	assertCompositedAlphaNear(t, "FadeThrough exit 45ms", ptTT.Image().RGBAAt(120, 80), colA, bg, 1-cubicBezierY(0.40, 0, 1, 1, 0.5), 2)
+
+	// At t=90ms (exact exit end / enter start): center is pure white bg (zero overlap!).
+	ptTT.Advance(45 * time.Millisecond)
+	ptTT.Frame()
+	assertCompositedAlphaNear(t, "FadeThrough handoff 90ms", ptTT.Image().RGBAAt(120, 80), colB, bg, 0, 2)
+
+	// At t=135ms (45ms = D/4 of 180ms O enter): incoming colB enters at O(0.25) = 0.607!
+	ptTT.Advance(45 * time.Millisecond)
+	ptTT.Frame()
+	assertCompositedAlphaNear(t, "FadeThrough enter 135ms", ptTT.Image().RGBAAt(120, 80), colB, bg, cubicBezierY(0.20, 0, 0, 1, 0.25), 2)
+
+	// Complete 180ms O enter and verify settle.
+	ptTT.Advance(180 * time.Millisecond)
+	assertCompositedAlphaNear(t, "FadeThrough settled", ptTT.Image().RGBAAt(120, 80), colB, bg, 1, 2)
+	if ptTT.FramePending() {
+		t.Fatal("PageTransition FadeThrough did not settle after 90ms + 180ms")
+	}
+
+	// Mid-transition dynamic Preferences.ReduceMotion toggle kills in-flight ghost on the exact frame.
+	page = "A"
+	ptTT.Frame()
+	ptTT.Advance(40 * time.Millisecond)
+	ptTT.SetPreferences(ui.Preferences{ReduceMotion: true})
+	assertCompositedAlphaNear(t, "FadeThrough mid-exit ReduceMotion", ptTT.Image().RGBAAt(120, 80), colA, bg, 1, 2)
+	assertReduceMotionZeroFrames(t, ptTT, 300*time.Millisecond)
+
+	// 5. PageTransition SharedAxisX: default 24 DIP travel + 120ms I exit.
+	axisStep := 0
+	axisTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			PageTransition(c.Key("kf-axis-x"), axisStep, func() {
+				ui.Column(c).Fill().Center().Children(func() {
+					ui.Box(c).Size(40, 40).Role(ui.RoleRegion).Label("AxisBox")
+				})
+			}, TransitionOptions{Mode: TransitionSharedAxisX}).Fill()
+		}).Fill()
+	}, 240, 140)
+	axisTT.Frame()
+	restAxis, _ := axisTT.AccessByRole(ui.RoleRegion, "AxisBox")
+	axisStep = 1
+	axisTT.Frame()
+	// Immediately at t=0 of enter, incoming page starts shifted +24 DIP from rest.
+	startAxis, _ := axisTT.AccessByRole(ui.RoleRegion, "AxisBox")
+	if absF32((startAxis.Bounds.X-restAxis.Bounds.X)-24) > 1.5 {
+		t.Fatalf("SharedAxisX default distance = %.1f, want 24 DIP", startAxis.Bounds.X-restAxis.Bounds.X)
+	}
+	axisTT.Advance(800 * time.Millisecond)
+	if axisTT.FramePending() {
+		t.Fatal("SharedAxisX did not settle")
+	}
+}

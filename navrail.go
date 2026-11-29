@@ -154,8 +154,18 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
 	rtl := c.Direction() == ui.RightToLeft
 	expandedW := resolveNavRailExpandedWidth(o.ExpandedWidth, th.Density)
+	availW, _ := c.Size()
+	maxRailW := expandedW
+	if availW > 0 {
+		maxRailW = min(maxRailW, max(availW, float32(navRailCollapsedWidth)))
+	}
 	expand := animateValue(root, animChan0, expandTarget, th.Animation(motion.DefaultSpatial), reduce)
-	railW := navRailCollapsedWidth + (expandedW-navRailCollapsedWidth)*expand
+	rawW := navRailCollapsedWidth + (maxRailW-navRailCollapsedWidth)*expand
+	upperBound := maxRailW * 1.02
+	if availW > 0 {
+		upperBound = min(upperBound, availW)
+	}
+	railW := clampF32(rawW, navRailCollapsedWidth, max(upperBound, navRailCollapsedWidth))
 	root.Width(railW)
 	itemW := max(0, railW-2*navRailPaddingX)
 	itemGap := navRailItemGap(th.Density)

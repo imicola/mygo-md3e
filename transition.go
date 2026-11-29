@@ -15,24 +15,25 @@ type TransitionMode int
 
 const (
 	// TransitionFadeThrough is the default Material Design 3 Fade-Through
-	// choreography: outgoing content fades out cleanly while incoming content
-	// enters with a subtle scale-up (0.96 -> 1), gentle upward rise, and fade.
+	// choreography: outgoing content fades out over 90ms Curve I before
+	// incoming content enters sequentially over 180ms Curve O with a subtle
+	// scale-up (0.98 -> 1) and fade, preventing overlapping text ghosting.
 	TransitionFadeThrough TransitionMode = iota
-	// TransitionSharedAxisY slides outgoing and incoming pages along the
-	// vertical axis according to Direction (suited for vertical NavigationRail
-	// page switching).
+	// TransitionSharedAxisY slides outgoing (120ms Curve I) and incoming
+	// (DefaultSpatial, 24 DIP default) pages along the vertical axis according
+	// to Direction (suited for vertical NavigationRail page switching).
 	TransitionSharedAxisY
-	// TransitionSharedAxisX slides outgoing and incoming pages along the
-	// horizontal axis according to Direction, mirroring automatically in
-	// right-to-left layouts.
+	// TransitionSharedAxisX slides outgoing (120ms Curve I) and incoming
+	// (DefaultSpatial, 24 DIP default) pages along the horizontal axis according
+	// to Direction, mirroring automatically in right-to-left layouts.
 	TransitionSharedAxisX
 	// TransitionNone swaps pages immediately with no transition animation.
 	TransitionNone
 )
 
 // TransitionOptions configures PageTransition and AnimatedContent. The zero
-// value uses TransitionFadeThrough with MD3E spring timing and forward
-// direction (+1).
+// value uses TransitionFadeThrough (sequential 90ms I exit + 180ms O scale
+// 0.98 -> 1 enter) and forward direction (+1).
 type TransitionOptions struct {
 	// Mode selects the transition pattern (default TransitionFadeThrough).
 	Mode TransitionMode
@@ -42,22 +43,27 @@ type TransitionOptions struct {
 	// automatically in right-to-left layouts.
 	Direction int
 	// Distance overrides the travel distance in DIP for SharedAxis modes
-	// (default 30 DIP) and the subtle vertical rise for TransitionFadeThrough
-	// (default 8 DIP). Non-positive or non-finite values use the mode default.
+	// (default 24 DIP) and optionally adds a vertical rise for
+	// TransitionFadeThrough (default 0 DIP). Non-positive or non-finite values
+	// use the mode default.
 	Distance float32
 	// Scale overrides the entering initial scale for TransitionFadeThrough
-	// (default 0.96). Values <= 0, >= 1, or non-finite use the default.
+	// (default 0.98). Values <= 0, >= 1, or non-finite use the default.
 	Scale float32
 	// AfterExits holds the incoming page unseen until the outgoing page finishes
-	// leaving, producing a sequential two-phase transition instead of an
-	// overlapping cross-transition.
+	// leaving for SharedAxis modes; TransitionFadeThrough always runs
+	// sequentially (90ms I exit followed by 180ms O enter) to avoid overlap.
 	AfterExits bool
 }
 
 const (
-	defaultFadeThroughDistance float32 = 8
-	defaultSharedAxisDistance  float32 = 30
-	defaultFadeThroughScale    float32 = 0.96
+	defaultSharedAxisDistance float32 = 24
+	defaultFadeThroughScale   float32 = 0.98
+
+	fadeThroughExitDur  = 90 * time.Millisecond
+	fadeThroughEnterDur = 180 * time.Millisecond
+	sharedAxisExitDur   = 120 * time.Millisecond
+	pageCancelWindow    = 1200 * time.Millisecond
 )
 
 type (
@@ -66,9 +72,12 @@ type (
 )
 
 type pageTransitionState struct {
-	hasKey  bool
-	lastKey any
-	dir     float32
+	hasKey      bool
+	lastKey     any
+	dir         float32
+	wasInstant  bool
+	activeUntil time.Time
+	stageGen    uint64
 }
 
 // PageTransition wraps a keyed view in a clipped stage container and animates
@@ -112,25 +121,51 @@ func PageTransition(c *ui.Context, key any, build func(), opts ...TransitionOpti
 		return pageTransitionState{dir: 1}
 	})
 
+	now := c.Now()
+	instant := reduce || mode == TransitionNone
+	keyChanged := false
 	if !st.hasKey {
 		st.hasKey = true
 		st.lastKey = key
 		st.dir = explicitTransitionDir(o.Direction, 1)
+		st.wasInstant = instant
 	} else if st.lastKey != key {
 		st.dir = resolveTransitionDir(o.Direction, st.lastKey, key)
 		st.lastKey = key
+		keyChanged = true
+		if !instant {
+			st.activeUntil = now.Add(pageCancelWindow)
+		} else {
+			st.activeUntil = time.Time{}
+		}
 	} else if o.Direction != 0 {
 		st.dir = explicitTransitionDir(o.Direction, st.dir)
 	}
 
-	if reduce || mode == TransitionNone {
-		// Suppress any fade-only exit ghost if ReduceMotion toggled on between frames.
-		stage.ChildExit(ui.Motion{Opacity: 1})
+	// If ReduceMotion or TransitionNone activates mid-transition while exit
+	// ghosts are still alive, bump the inner stage generation once so upstream
+	// drops all in-flight ghosts on this exact frame without disturbing
+	// steady-state element IDs or editor focus.
+	if !st.wasInstant && instant && !st.activeUntil.IsZero() && now.Before(st.activeUntil) {
+		st.stageGen++
+		st.activeUntil = time.Time{}
+	}
+	if keyChanged && instant {
+		st.activeUntil = time.Time{}
+	}
+	st.wasInstant = instant
+
+	if instant {
 		stage.Children(func() {
-			page := ui.Column(c.Key(pageTransitionChildKey{key: key})).Grow(1)
-			if build != nil {
-				page.Children(build)
-			}
+			inner := ui.Column(c.Key(stageGenKey{gen: st.stageGen})).FillWidth().Grow(1)
+			inner.ChildExit(ui.Motion{Opacity: 1})
+			inner.Children(func() {
+				page := ui.Column(c.Key(pageTransitionChildKey{key: key})).FillWidth().Grow(1).
+					Transition(instantElementTransition())
+				if build != nil {
+					page.Children(build)
+				}
+			})
 		})
 		return stage
 	}
@@ -141,10 +176,9 @@ func PageTransition(c *ui.Context, key any, build func(), opts ...TransitionOpti
 	}
 
 	var (
-		enter    *ui.Motion
-		exit     ui.Motion
-		anim     ui.Animation
-		exitDur  = motion.SpecOf(scheme, motion.FastEffects).SettleTime()
+		enter      *ui.Motion
+		exit       ui.Motion
+		tr         ui.ElementTransition
 	)
 
 	switch mode {
@@ -152,8 +186,18 @@ func PageTransition(c *ui.Context, key any, build func(), opts ...TransitionOpti
 		dist := sanitizePositiveF32(o.Distance, defaultSharedAxisDistance)
 		enter = &ui.Motion{Opacity: 0, Y: dist * st.dir}
 		exit = ui.Motion{Opacity: 0, Y: -dist * st.dir}
-		anim = motion.Resolve(scheme, motion.DefaultSpatial, false)
-		exitDur = min(exitDur, 150*time.Millisecond)
+		anim := motion.Resolve(scheme, motion.DefaultSpatial, false)
+		exitCopy := exit
+		tr = ui.ElementTransition{
+			Animation:    &anim,
+			ExitDuration: sharedAxisExitDur,
+			ExitEase:     easeCurveI,
+			ExitDelay:    -1,
+			Colors:       true,
+			Enter:        enter,
+			Exit:         &exitCopy,
+			AfterExits:   o.AfterExits,
+		}
 	case TransitionSharedAxisX:
 		dist := sanitizePositiveF32(o.Distance, defaultSharedAxisDistance)
 		axisDir := st.dir
@@ -162,40 +206,51 @@ func PageTransition(c *ui.Context, key any, build func(), opts ...TransitionOpti
 		}
 		enter = &ui.Motion{Opacity: 0, X: dist * axisDir}
 		exit = ui.Motion{Opacity: 0, X: -dist * axisDir}
-		anim = motion.Resolve(scheme, motion.DefaultSpatial, false)
-		exitDur = min(exitDur, 150*time.Millisecond)
-	default: // TransitionFadeThrough
-		dist := sanitizePositiveF32(o.Distance, defaultFadeThroughDistance)
+		anim := motion.Resolve(scheme, motion.DefaultSpatial, false)
+		exitCopy := exit
+		tr = ui.ElementTransition{
+			Animation:    &anim,
+			ExitDuration: sharedAxisExitDur,
+			ExitEase:     easeCurveI,
+			ExitDelay:    -1,
+			Colors:       true,
+			Enter:        enter,
+			Exit:         &exitCopy,
+			AfterExits:   o.AfterExits,
+		}
+	default: // TransitionFadeThrough: 90ms I exit -> 180ms O scale 0.98->1 sequential enter
+		var dist float32
+		if isPositiveFiniteF32(o.Distance) {
+			dist = o.Distance
+		}
 		scale := sanitizeTransitionScale(o.Scale, defaultFadeThroughScale)
 		enter = &ui.Motion{Opacity: 0, Scale: scale, Y: dist}
 		exit = ui.Motion{Opacity: 0}
-		anim = motion.Resolve(scheme, motion.DefaultEffects, false)
-		exitDur = min(exitDur, 120*time.Millisecond)
-	}
-
-	// ChildExit ensures an outgoing page whose direction flipped on this exact
-	// frame exits along the updated direction rather than its stale entry direction.
-	stage.ChildExit(exit)
-
-	exitCopy := exit
-	tr := ui.ElementTransition{
-		Animation:    &anim,
-		ExitDuration: exitDur,
-		ExitEase:     ui.EaseOut,
-		// Restrict property tracking to Colors on this unstyled transparent page
-		// wrapper so layout/size changes never trigger transitions while key is
-		// unchanged; Enter and Exit still animate position, scale, and opacity.
-		Colors:     true,
-		Enter:      enter,
-		Exit:       &exitCopy,
-		AfterExits: o.AfterExits,
+		exitCopy := exit
+		tr = ui.ElementTransition{
+			Duration:     fadeThroughEnterDur,
+			Ease:         easeCurveO,
+			ExitDuration: fadeThroughExitDur,
+			ExitEase:     easeCurveI,
+			ExitDelay:    -1,
+			Colors:       true,
+			Enter:        enter,
+			Exit:         &exitCopy,
+			AfterExits:   true,
+		}
 	}
 
 	stage.Children(func() {
-		page := ui.Column(c.Key(pageTransitionChildKey{key: key})).Grow(1).Transition(tr)
-		if build != nil {
-			page.Children(build)
-		}
+		inner := ui.Column(c.Key(stageGenKey{gen: st.stageGen})).FillWidth().Grow(1)
+		// ChildExit ensures an outgoing page whose direction flipped on this exact
+		// frame exits along the updated direction rather than its stale entry direction.
+		inner.ChildExit(exit)
+		inner.Children(func() {
+			page := ui.Column(c.Key(pageTransitionChildKey{key: key})).FillWidth().Grow(1).Transition(tr)
+			if build != nil {
+				page.Children(build)
+			}
+		})
 	})
 	return stage
 }
