@@ -106,8 +106,8 @@ type (
 
 		// Transactional modal draft state, committed to caller pointers on OK
 		// and discarded on Cancel, Escape, or scrim dismissal.
-		wasOpen    bool
-		opener     *ui.Handle
+		pres       presence
+		draftEpoch uint64
 		draftValue time.Time
 		draftStart time.Time
 		draftEnd   time.Time
@@ -219,21 +219,17 @@ func buildDatePicker(c *ui.Context, m datePickerModel, opts []DatePickerOptions)
 		if *o.Open {
 			*o.Open = false
 		}
-		st.wasOpen = false
-		st.opener = nil
-		return anchor
+	} else {
+		registerChildOverlayOpen(c, o.Open)
 	}
 
-	if !*o.Open {
-		if st.wasOpen {
-			st.wasOpen = false
-			if st.opener != nil {
-				if el := c.Resolve(*st.opener); !el.Valid() || !el.IsDisabled() {
-					st.opener.Focus(c)
-				}
-				st.opener = nil
-			}
-		}
+	pf := st.pres.step(
+		c, anchor, animChan1, animChan0,
+		*o.Open, reduce,
+		th.Animation(motion.DefaultSpatial),
+		th.Animation(motion.DefaultEffects),
+	)
+	if !pf.visible {
 		return anchor
 	}
 
@@ -247,13 +243,11 @@ func buildDatePicker(c *ui.Context, m datePickerModel, opts []DatePickerOptions)
 	} else {
 		draftM.start, draftM.end = nil, nil
 	}
-	if !st.wasOpen {
+	if *o.Open && st.draftEpoch != pf.epoch {
 		// Every opening snapshots the committed selection into an isolated
 		// draft on the calendar view, clearing any stale text from an earlier
-		// canceled session, and records the focused trigger for nested modal
-		// focus restoration.
-		st.wasOpen = true
-		st.opener = focusedTriggerHandle(c)
+		// canceled session.
+		st.draftEpoch = pf.epoch
 		if m.rangeMode() {
 			st.draftStart, st.draftEnd = *m.start, *m.end
 			st.draftValue = time.Time{}
@@ -267,64 +261,74 @@ func buildDatePicker(c *ui.Context, m datePickerModel, opts []DatePickerOptions)
 		st.view = dateViewCalendar
 		st.cursor = st.selectionAnchor(draftM, now)
 		st.syncInputsFromSelection(draftM)
-	} else {
+	} else if *o.Open {
 		st.syncSelection(draftM, now)
 	}
 	draftOpts := o
 	draftOpts.OnChanged = nil
 
+	exiting := pf.exiting
 	cs := th.Colors
 	scrim := cs.Scrim
 	if scrim.A == 0 {
 		scrim = ui.RGB(0, 0, 0)
 	}
-	backTr := ui.ElementTransition{
-		Duration: -1,
-		Enter:    &ui.Motion{Opacity: 0},
-		Exit:     &ui.Motion{Opacity: 0},
-	}
-	panelTr := ui.ElementTransition{
-		Duration: -1,
-		Enter:    &ui.Motion{Opacity: 0, Scale: 0.9},
-		Exit:     &ui.Motion{Opacity: 0, Scale: 0.9},
-	}
-	if !reduce {
-		anim := th.Animation(motion.FastSpatial)
-		backTr.Duration, backTr.Animation = 0, &anim
-		panelTr.Duration, panelTr.Animation = 0, &anim
-	}
-	ui.DialogBase(c, o.Open, func(back, panel ui.Element) {
-		back.Background(scrim.Alpha(0.32)).Transition(backTr)
-		panel.Transition(panelTr)
-		styleDatePickerPanel(th, panel, m, o)
-		onConfirm := func() {
-			if o.Disabled {
-				return
-			}
-			if st.view == dateViewInput {
-				if !m.rangeMode() && st.inputErr || m.rangeMode() && (st.startErr || st.endErr) {
-					return
-				}
-			}
-			if m.rangeMode() {
-				if !(*m.start).Equal(st.draftStart) || !(*m.end).Equal(st.draftEnd) {
-					*m.start = st.draftStart
-					*m.end = st.draftEnd
-					if o.OnChanged != nil {
-						o.OnChanged()
+	ui.Overlay(c, func() {
+		back := ui.Row(c.Key(st.pres.overlayKey())).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Justify(ui.Center).AlignItems(ui.Center).
+			Background(scrim.Alpha(0.32 * clampF32(pf.scrim, 0, 1)))
+		if !exiting {
+			back.Modal()
+		}
+		back.IgnoreInput(exiting).AccessHidden(exiting)
+		withOverlayOwner(c, &st.pres.children, exiting, func() {
+			back.Children(func() {
+				scaleT := clampF32(pf.show, 0, 1.04)
+				panelScale := 0.94 + 0.06*scaleT
+				panelY := (1 - scaleT) * 8
+				panel := ui.Column(c).
+					Role(ui.RoleDialog).
+					Opacity(clampF32(pf.scrim, 0, 1)).
+					Scale(panelScale, panelScale).
+					Translate(0, panelY)
+				styleDatePickerPanel(th, panel, m, o)
+				// Absorb presses on the calendar panel so they do not dismiss via scrim.
+				panel.Clicked()
+				onConfirm := func() {
+					if o.Disabled || exiting {
+						return
+					}
+					if st.view == dateViewInput {
+						if !m.rangeMode() && st.inputErr || m.rangeMode() && (st.startErr || st.endErr) {
+							return
+						}
+					}
+					if m.rangeMode() {
+						if !(*m.start).Equal(st.draftStart) || !(*m.end).Equal(st.draftEnd) {
+							*m.start = st.draftStart
+							*m.end = st.draftEnd
+							if o.OnChanged != nil {
+								o.OnChanged()
+							}
+						}
+					} else if !(*m.value).Equal(st.draftValue) {
+						*m.value = st.draftValue
+						if o.OnChanged != nil {
+							o.OnChanged()
+						}
+					}
+					if o.Open != nil {
+						*o.Open = false
 					}
 				}
-			} else if !(*m.value).Equal(st.draftValue) {
-				*m.value = st.draftValue
-				if o.OnChanged != nil {
-					o.OnChanged()
-				}
-			}
-			if o.Open != nil {
+				fillDatePickerPanel(c, th, panel, st, draftM, draftOpts, today, onConfirm)
+			})
+		})
+		if !exiting {
+			if back.Clicked() || back.OverlayShortcut(0, ui.KeyEscape) {
 				*o.Open = false
 			}
 		}
-		fillDatePickerPanel(c, th, panel, st, draftM, draftOpts, today, onConfirm)
 	})
 	return anchor
 }

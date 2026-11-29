@@ -2,7 +2,6 @@ package md3e
 
 import (
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -229,23 +228,25 @@ const (
 	alertDialogContentLimit = 260
 )
 
-// alertDialogState remembers a dialog through its exit animation, so the
-// overlay can fade out before it goes and gives the focus back.
+// alertDialogState remembers a dialog through its enter and exit choreography.
 type alertDialogState struct {
-	shown    bool
-	appeared bool
-	opener   *ui.Handle
-	children overlayChildTracker
+	pres presence
+}
+
+// fullScreenDialogState remembers a full-screen dialog through its enter and
+// exit choreography.
+type fullScreenDialogState struct {
+	pres presence
 }
 
 // AlertDialog builds a Material Design 3 Expressive alert over the window while
 // *open is true: an optional centered icon, a headline, supporting text, an
 // optional scrollable middle area and Confirm and Dismiss buttons, on a large
 // cornered SurfaceContainerHigh panel with a Level3 shadow. It scales and
-// fades in with the Fast Spatial spring and fades out the same way, keeping its
-// closing overlay until the animation ends so the focus returns to the element
-// that opened it. Focus is locked inside and the window behind is inert; Escape
-// runs Dismiss and closes, and a scrim press closes only with DismissOnScrim.
+// fades in with DefaultSpatial / DefaultEffects and exits monotonically over
+// 160ms Curve I, returning keyboard focus immediately on logical close. Focus
+// is locked inside and the window behind is inert; Escape runs Dismiss and
+// closes, and a scrim press closes only with DismissOnScrim.
 //
 //	alert := false
 //	md3e.AlertDialog(c, &alert, md3e.AlertDialogOptions{
@@ -275,62 +276,17 @@ func AlertDialog(c *ui.Context, open *bool, opts ...AlertDialogOptions) ui.Eleme
 	st := localPtr(anchor, animChan2, func() *alertDialogState { return &alertDialogState{} })
 	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
 
-	if !*open {
-		st.children.clearAll()
-	}
-	if !*open && !st.shown {
+	pf := st.pres.step(
+		c, anchor, animChan1, animChan0,
+		*open, reduce,
+		th.Animation(motion.DefaultSpatial),
+		th.Animation(motion.DefaultEffects),
+	)
+	if !pf.visible {
 		return anchor
-	}
-	if *open {
-		st.shown = true
-	}
-	target := float32(1)
-	if !*open {
-		target = 0
-	}
-	var show, scrimT float32
-	restoreOpener := func() {
-		if st.opener != nil {
-			if el := c.Resolve(*st.opener); !el.Valid() || !el.IsDisabled() {
-				st.opener.Focus(c)
-			}
-			st.opener = nil
-		}
-	}
-	switch {
-	case *open && !st.appeared:
-		st.appeared = true
-		st.opener = focusedTriggerHandle(c)
-		if reduce {
-			show = anchor.Jump(animChan1, 1)
-			scrimT = anchor.Jump(animChan0, 1)
-		} else {
-			anchor.Jump(animChan1, 0)
-			anchor.Jump(animChan0, 0)
-			show = 0
-			scrimT = 0
-			c.Invalidate()
-		}
-	case !*open && reduce:
-		st.shown, st.appeared = false, false
-		restoreOpener()
-		c.Invalidate()
-		return anchor
-	case !*open:
-		show = animateValue(anchor, animChan1, 0, th.Animation(motion.FastEffects), false)
-		scrimT = animateValue(anchor, animChan0, 0, th.Animation(motion.FastEffects), false)
-		if anchor.Arrived(animChan1) || (anchor.Settled(animChan1) && show <= 0.001) {
-			st.shown, st.appeared = false, false
-			restoreOpener()
-			c.Invalidate()
-			return anchor
-		}
-	default:
-		show = animateValue(anchor, animChan1, target, th.Animation(motion.FastSpatial), false)
-		scrimT = animateValue(anchor, animChan0, 1, th.Animation(motion.FastEffects), false)
 	}
 
-	exiting := !*open
+	exiting := pf.exiting
 	scrim := cs.Scrim
 	if scrim.A == 0 {
 		scrim = ui.RGB(0, 0, 0)
@@ -346,18 +302,18 @@ func AlertDialog(c *ui.Context, open *bool, opts ...AlertDialogOptions) ui.Eleme
 	}
 
 	ui.Overlay(c, func() {
-		back := ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+		back := ui.Row(c.Key(st.pres.overlayKey())).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			Justify(ui.Center).AlignItems(ui.Center).
-			Background(scrim.Alpha(0.32 * clampF32(scrimT, 0, 1)))
+			Background(scrim.Alpha(0.32 * clampF32(pf.scrim, 0, 1)))
 		if !exiting {
 			back.Modal()
 		}
 		back.IgnoreInput(exiting).AccessHidden(exiting)
-		withOverlayOwner(c, &st.children, exiting, func() {
+		withOverlayOwner(c, &st.pres.children, exiting, func() {
 			back.Children(func() {
-				scaleT := clampF32(show, 0, 1.06)
-				panelScale := 0.92 + 0.08*scaleT
-				panelY := (1 - scaleT) * 10
+				scaleT := clampF32(pf.show, 0, 1.04)
+				panelScale := 0.94 + 0.06*scaleT
+				panelY := (1 - scaleT) * 8
 				panelRadius := th.Shapes.Radius(tokens.ShapeExtraLarge)
 				panel := ui.Column(c).
 					Width(alertDialogWidth).
@@ -369,7 +325,7 @@ func AlertDialog(c *ui.Context, open *bool, opts ...AlertDialogOptions) ui.Eleme
 					TextColor(cs.OnSurface).
 					Role(ui.RoleAlertDialog).
 					Label(labelOr(o.Label, o.Headline)).
-					Opacity(clampF32(scrimT, 0, 1)).
+					Opacity(clampF32(pf.scrim, 0, 1)).
 					Scale(panelScale, panelScale).
 					Translate(0, panelY)
 				if hcW, hcCol := highContrastBorder(th); hcW > 0 {
@@ -496,85 +452,104 @@ func FullScreenDialog(c *ui.Context, open *bool, opts ...FullScreenDialogOptions
 	if open == nil {
 		return anchor
 	}
-	st := localPtr(anchor, animChan0, func() *overlayChildTracker { return &overlayChildTracker{} })
 	if inExitingOverlay(c) && *open {
 		*open = false
 	} else {
 		registerChildOverlayOpen(c, open)
 	}
-	if !*open {
-		st.clearAll()
-		return anchor
-	}
 	th := CurrentTheme(c)
 	cs := th.Colors
+	st := localPtr(anchor, animChan2, func() *fullScreenDialogState { return &fullScreenDialogState{} })
+	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
+
+	pf := st.pres.step(
+		c, anchor, animChan1, animChan0,
+		*open, reduce,
+		th.Animation(motion.DefaultSpatial),
+		th.Animation(motion.DefaultEffects),
+	)
+	if !pf.visible {
+		return anchor
+	}
+
+	exiting := pf.exiting
 	closeLabel := o.CloseLabel
 	if closeLabel == "" {
 		closeLabel = "Close"
 	}
-	dismissed := false
-
-	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
-	panel := ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
-		backdrop.Background(cs.Scrim.Alpha(0.32))
-		panel.FillWidth().FillHeight().Column().
-			Background(cs.Surface).TextColor(cs.OnSurface).
-			Role(ui.RoleDialog).
-			Label(labelOr(o.Label, o.Title))
-		if !reduce {
-			panel.Transition(ui.ElementTransition{
-				Duration: 180 * time.Millisecond,
-				Enter:    &ui.Motion{Opacity: 0, Y: 24},
-			})
+	scrim := cs.Scrim
+	if scrim.A == 0 {
+		scrim = ui.RGB(0, 0, 0)
+	}
+	closeDialog := func() {
+		if !*open {
+			return
 		}
-		withOverlayOwner(c, st, false, func() {
-			panel.Children(func() {
-				bar := ui.Row(c).Height(fullScreenBarHeight).FillWidth().
-					PaddingStart(4).PaddingEnd(12).AlignItems(ui.Center).Gap(4)
-				bar.Children(func() {
-					close := IconButton(c, closeLabel, mdicon.Close.Draw, IconButtonOptions{Size: tokens.SizeS})
-					if close.Clicked() {
-						dismissed = true
-						if o.OnClose != nil {
-							o.OnClose()
+		*open = false
+		if o.OnClose != nil {
+			o.OnClose()
+		}
+	}
+
+	ui.Overlay(c, func() {
+		back := ui.Box(c.Key(st.pres.overlayKey())).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Background(scrim.Alpha(0.32 * clampF32(pf.scrim, 0, 1)))
+		if !exiting {
+			back.Modal()
+		}
+		back.IgnoreInput(exiting).AccessHidden(exiting)
+		withOverlayOwner(c, &st.pres.children, exiting, func() {
+			back.Children(func() {
+				slideY := (1 - clampF32(pf.show, 0, 1.04)) * 24
+				panel := ui.Column(c).FillWidth().FillHeight().
+					Background(cs.Surface).TextColor(cs.OnSurface).
+					Role(ui.RoleDialog).
+					Label(labelOr(o.Label, o.Title)).
+					Opacity(clampF32(pf.scrim, 0, 1)).
+					Translate(0, slideY)
+				panel.Clicked()
+				panel.Children(func() {
+					bar := ui.Row(c).Height(fullScreenBarHeight).FillWidth().
+						PaddingStart(4).PaddingEnd(12).AlignItems(ui.Center).Gap(4)
+					bar.Children(func() {
+						closeBtn := IconButton(c, closeLabel, mdicon.Close.Draw, IconButtonOptions{Size: tokens.SizeS})
+						if !exiting && closeBtn.Clicked() {
+							closeDialog()
 						}
-						*open = false
-					}
-					if o.Title != "" {
-						title := ui.Text(c, o.Title).Grow(1)
-						title.TextColor(cs.OnSurface)
-						applyTypeStyleWithTheme(th, title, tokens.TitleLarge)
-					} else {
-						ui.Box(c).Grow(1)
-					}
-					if o.SaveLabel != "" {
-						save := Button(c, o.SaveLabel, ButtonOptions{Variant: ButtonText})
-						if save.Clicked() {
-							dismissed = true
-							if o.OnSave != nil {
-								o.OnSave()
+						if o.Title != "" {
+							title := ui.Text(c, o.Title).Grow(1)
+							title.TextColor(cs.OnSurface)
+							applyTypeStyleWithTheme(th, title, tokens.TitleLarge)
+						} else {
+							ui.Box(c).Grow(1)
+						}
+						if o.SaveLabel != "" {
+							save := Button(c, o.SaveLabel, ButtonOptions{Variant: ButtonText})
+							if !exiting && save.Clicked() && *open {
+								if o.OnSave != nil {
+									o.OnSave()
+								}
+								*open = false
 							}
-							*open = false
 						}
-					}
-				})
-				Divider(c)
-				scroll := ui.Scroll(c).Grow(1).Scrollbars(false)
-				scroll.Children(func() {
-					if o.Content != nil {
-						if content := o.Content(); content.Valid() {
-							content.FillWidth()
+					})
+					Divider(c)
+					scroll := ui.Scroll(c).Grow(1).Scrollbars(false)
+					scroll.Children(func() {
+						if o.Content != nil {
+							if content := o.Content(); content.Valid() {
+								content.FillWidth()
+							}
 						}
-					}
+					})
 				})
 			})
 		})
+		if !exiting {
+			if back.Clicked() || back.OverlayShortcut(0, ui.KeyEscape) {
+				closeDialog()
+			}
+		}
 	})
-	if !*open {
-		st.clearAll()
-	}
-	if panel.Valid() && panel.Dismissed() && !dismissed && o.OnClose != nil {
-		o.OnClose()
-	}
 	return anchor
 }

@@ -1,6 +1,8 @@
 package md3e
 
 import (
+	"weak"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/motion"
@@ -58,9 +60,14 @@ const (
 type navDrawerItemKey struct{ i int }
 
 type navDrawerState struct {
-	shown      bool
-	appeared   bool
+	pres       presence
+	openEpoch  uint64
 	exitOffset float32
+}
+
+type inlineDrawerFocusState struct {
+	wasOpen bool
+	opener  weak.Pointer[ui.Handle]
 }
 
 type navDrawerDragState struct {
@@ -121,60 +128,43 @@ func modalNavigationDrawer(c *ui.Context, th *Theme, items []NavigationDrawerIte
 	// A disabled drawer leaves the caller's open state alone: re-enabling it
 	// brings the drawer back as it was, rather than silently closing it.
 	if o.Disabled || anchor.IsDisabled() {
+		st.pres.children.clearAll()
 		*st = navDrawerState{}
 		*drag = navDrawerDragState{}
 		return anchor
 	}
-	if !*open && !st.shown {
-		*st = navDrawerState{}
-		*drag = navDrawerDragState{}
-		return anchor
+	if inExitingOverlay(c) && *open {
+		*open = false
+	} else {
+		registerChildOverlayOpen(c, open)
 	}
-	if *open {
-		if !st.shown {
-			*drag = navDrawerDragState{}
-			st.exitOffset = 0
-		}
-		st.shown = true
+	if !*open && !st.pres.isVisible() {
+		st.pres.children.clearAll()
 		st.exitOffset = 0
+		*drag = navDrawerDragState{}
+		return anchor
 	}
 
-	exiting := !*open
 	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
-	var show, scrimAlpha float32
-	switch {
-	case *open && !st.appeared:
-		st.appeared = true
-		if reduce {
-			show = anchor.Jump(animChan1, 1)
-			scrimAlpha = anchor.Jump(animChan0, 1)
-		} else {
-			anchor.Jump(animChan1, 0)
-			anchor.Jump(animChan0, 0)
-			show = 0
-			scrimAlpha = 0
-			c.Invalidate()
-		}
-	case exiting && reduce:
-		st.shown, st.appeared = false, false
+	pf := st.pres.step(
+		c, anchor, animChan1, animChan0,
+		*open, reduce,
+		th.Animation(motion.DefaultSpatial),
+		th.Animation(motion.DefaultEffects),
+	)
+	if !pf.visible {
 		st.exitOffset = 0
 		*drag = navDrawerDragState{}
-		c.Invalidate()
 		return anchor
-	case exiting:
-		show = animateValue(anchor, animChan1, 0, th.Animation(motion.FastEffects), false)
-		scrimAlpha = animateValue(anchor, animChan0, 0, th.Animation(motion.FastEffects), false)
-		if anchor.Arrived(animChan1) || (anchor.Settled(animChan1) && show <= 0.001) {
-			st.shown, st.appeared = false, false
-			st.exitOffset = 0
-			*drag = navDrawerDragState{}
-			c.Invalidate()
-			return anchor
-		}
-	default:
-		show = animateValue(anchor, animChan1, 1, th.Animation(motion.DefaultSpatial), false)
-		scrimAlpha = animateValue(anchor, animChan0, 1, th.Animation(motion.DefaultEffects), false)
 	}
+	if *open && st.openEpoch != pf.epoch {
+		st.openEpoch = pf.epoch
+		*drag = navDrawerDragState{}
+		st.exitOffset = 0
+	} else if *open {
+		st.exitOffset = 0
+	}
+	show, scrimAlpha, exiting := pf.show, pf.scrim, pf.exiting
 
 	rtl := c.Direction() == ui.RightToLeft
 	cs := th.Colors
@@ -188,7 +178,7 @@ func modalNavigationDrawer(c *ui.Context, th *Theme, items []NavigationDrawerIte
 	}
 
 	ui.Overlay(c, func() {
-		back := ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+		back := ui.Row(c.Key(st.pres.overlayKey())).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			Background(scrim.Alpha(0.32 * clampF32(scrimAlpha, 0, 1))).
 			Justify(ui.Start)
 		if !exiting {
@@ -236,7 +226,7 @@ func modalNavigationDrawer(c *ui.Context, th *Theme, items []NavigationDrawerIte
 				}
 			}
 
-			withExitingOverlay(c, exiting, func() {
+			withOverlayOwner(c, &st.pres.children, exiting, func() {
 				panel.Children(func() {
 					navDrawerContent(c, th, panelBg, items, o, drag, exiting)
 				})
@@ -302,6 +292,18 @@ func inlineNavigationDrawer(c *ui.Context, th *Theme, items []NavigationDrawerIt
 	if open == nil {
 		open = localBool(root, animChan1)
 	}
+	focusSt := localPtr(root, animChan2, func() *inlineDrawerFocusState { return &inlineDrawerFocusState{} })
+	if *open && !focusSt.wasOpen {
+		focusSt.opener = captureOverlayOpener(c)
+	} else if !*open && focusSt.wasOpen {
+		if root.FocusWithin() && focusSt.opener.Value() != nil {
+			restoreOverlayFocus(c, &focusSt.opener)
+		} else {
+			focusSt.opener = weak.Pointer[ui.Handle]{}
+		}
+	}
+	focusSt.wasOpen = *open
+
 	edge := float32(th.Shapes.Radius(tokens.ShapeLarge))
 	if c.Direction() == ui.RightToLeft {
 		root.Radius(edge, 0, 0, edge)
@@ -309,10 +311,13 @@ func inlineNavigationDrawer(c *ui.Context, th *Theme, items []NavigationDrawerIt
 		root.Radius(0, edge, edge, 0)
 	}
 	target := float32(0)
+	widthAnim := l3ExitAnimation()
 	if *open {
 		target = width
+		widthAnim = th.Animation(motion.DefaultSpatial)
 	}
-	openWidth := animateWithTheme(root, th, animChan0, target, motion.DefaultSpatial)
+	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
+	openWidth := animateValue(root, animChan0, target, widthAnim, reduce)
 	if openWidth < 0 {
 		openWidth = 0
 	}
@@ -424,7 +429,7 @@ func navDrawerDestination(c *ui.Context, th *Theme, panelBg ui.Color, item *Navi
 			bg = base.MixOklab(selectedBg, p)
 		}
 	}
-	el.Disabled(item.Disabled).AccessSelected(selected).Background(bg).TextColor(labelInk)
+	el.Disabled(item.Disabled).IgnoreInput(exiting).AccessSelected(selected).Background(bg).TextColor(labelInk)
 
 	el.Children(func() {
 		drawIconBox(c, item.Icon, navDrawerIconSize, iconInk)

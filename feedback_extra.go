@@ -411,13 +411,33 @@ type BannerOptions struct {
 }
 
 type (
-	bannerActionKey struct{ i int }
-	bannerCloseKey  struct{}
+	bannerActionKey  struct{ i int }
+	bannerCloseKey   struct{}
+	bannerContentKey struct{}
 )
+
+type bannerCollapseState struct {
+	lastH float32
+}
+
+func bannerMotionTransition(reduce bool) ui.ElementTransition {
+	if reduce {
+		return instantElementTransition()
+	}
+	return ui.ElementTransition{
+		Duration:     structuralExpandDur,
+		Ease:         easeCurveS,
+		ExitDuration: structuralCollapseDur,
+		ExitEase:     easeCurveI,
+		Enter:        &ui.Motion{Collapse: true, Opacity: 0},
+		Exit:         &ui.Motion{Collapse: true, Opacity: 0},
+	}
+}
 
 // Banner builds an MD3E non-modal notification banner supporting semantic color
 // roles, optional leading icon and title, 1–2 inline action buttons, optional
-// dismiss button, and *bool visibility binding. Error and Warning banners use
+// dismiss button, and *bool visibility binding with smooth 200ms Curve S expand
+// and 180ms Curve I collapse choreography. Error and Warning banners use
 // ui.RoleAlert; other tones use ui.RoleStatus.
 func Banner(c *ui.Context, message string, opts ...BannerOptions) ui.Element {
 	if len(opts) > 1 {
@@ -427,11 +447,49 @@ func Banner(c *ui.Context, message string, opts ...BannerOptions) ui.Element {
 	if len(opts) == 1 {
 		o = opts[0]
 	}
-	if o.Open != nil && !*o.Open {
-		return ui.Box(c).Size(0, 0)
-	}
 
 	th := CurrentTheme(c)
+	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
+	if o.Open != nil {
+		host := ui.Column(c).FillWidth().Shrink(0)
+		st := localPtr(host, animChan1, func() *bannerCollapseState { return &bannerCollapseState{} })
+		target := float32(0)
+		anim := ui.Animation{Duration: structuralCollapseDur, Ease: easeCurveI}
+		if *o.Open {
+			target = 1
+			anim = ui.Animation{Duration: structuralExpandDur, Ease: easeCurveS}
+		}
+		progress := clampF32(animateValue(host, animChan0, target, anim, reduce), 0, 1)
+		if !*o.Open && progress <= 0.001 {
+			host.Height(0)
+			return host
+		}
+		exiting := !*o.Open
+		host.IgnoreInput(exiting).AccessHidden(exiting)
+		var inner ui.Element
+		host.Children(func() {
+			inner = buildBannerRow(c.Key(bannerContentKey{}), th, message, o, reduce, false)
+			inner.Shrink(0).IgnoreInput(exiting)
+			if progress < 0.999 {
+				inner.Opacity(progress)
+			}
+		})
+		if inner.Valid() {
+			if h := inner.LayoutBounds().H; h > 0 {
+				st.lastH = h
+			} else if h := inner.Bounds().H; h > 0 {
+				st.lastH = h
+			}
+		}
+		if progress < 0.999 {
+			host.ClipY().Height(progress * st.lastH)
+		}
+		return host
+	}
+	return buildBannerRow(c, th, message, o, reduce, true)
+}
+
+func buildBannerRow(c *ui.Context, th *Theme, message string, o BannerOptions, reduce, withTransition bool) ui.Element {
 	cs := th.Colors
 	sem := semanticColorsFor(th, o.Tone)
 
@@ -492,6 +550,9 @@ func Banner(c *ui.Context, message string, opts ...BannerOptions) ui.Element {
 		TextColor(fg).
 		Role(role).
 		DimDisabled(false)
+	if withTransition {
+		row.Transition(bannerMotionTransition(reduce))
+	}
 	if borderW > 0 && border.A > 0 {
 		row.Border(borderW, border)
 	}

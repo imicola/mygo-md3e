@@ -46,10 +46,10 @@ const (
 	bottomSheetDismissShare  = 0.25
 )
 
-// bottomSheetState remembers a modal sheet through its exit animation.
+// bottomSheetState remembers a modal sheet through its enter and exit choreography.
 type bottomSheetState struct {
-	shown       bool
-	appeared    bool
+	pres        presence
+	openEpoch   uint64
 	exitHeight  float32
 	exitOffset  float32
 	hasDetents  bool
@@ -103,6 +103,8 @@ func BottomSheet(c *ui.Context, open *bool, opts ...BottomSheetOptions) ui.Eleme
 	}
 	if inExitingOverlay(c) && *open {
 		*open = false
+	} else if o.Modal {
+		registerChildOverlayOpen(c, open)
 	}
 	th := CurrentTheme(c)
 	label := o.Label
@@ -110,11 +112,34 @@ func BottomSheet(c *ui.Context, open *bool, opts ...BottomSheetOptions) ui.Eleme
 		label = "Bottom sheet"
 	}
 	if !o.Modal {
-		if !*open {
-			return ui.Box(c).Size(0, 0)
+		reduce := th.ReduceMotion || c.Preferences().ReduceMotion
+		host := ui.Column(c).FillWidth().Shrink(0)
+		target := float32(0)
+		anim := l3ExitAnimation()
+		if *open {
+			target = 1
+			anim = th.Animation(motion.DefaultSpatial)
 		}
+		progress := animateValue(host, animChan0, target, anim, reduce)
+		if !*open && progress <= 0.001 {
+			host.Height(0)
+			return host
+		}
+		exiting := !*open
+		host.IgnoreInput(exiting).AccessHidden(exiting)
 		height := sanitizePositiveF32(o.Height, bottomSheetDefaultHeight)
-		return bottomSheetPanel(c, th, height, label, o, false, false, nil)
+		visP := clampF32(progress, 0, 1)
+		if visP < 0.999 {
+			host.ClipY().Height(visP * height)
+		}
+		host.Children(func() {
+			panel := bottomSheetPanel(c.Key(animChan6), th, height, label, o, false, false, nil)
+			panel.Shrink(0).IgnoreInput(exiting)
+			if visP < 0.999 {
+				panel.Opacity(visP)
+			}
+		})
+		return host
 	}
 
 	anchor := ui.Box(c).Size(0, 0)
@@ -124,9 +149,9 @@ func BottomSheet(c *ui.Context, open *bool, opts ...BottomSheetOptions) ui.Eleme
 	if detent == nil {
 		detent = localInt(anchor, animChan4)
 	}
-	if !*open && !st.shown {
+	if !*open && !st.pres.isVisible() {
 		*detent = max(0, min(*detent, countValidDetents(o.Detents)-1))
-		st.appeared = false
+		st.pres.children.clearAll()
 		st.exitHeight, st.exitOffset = 0, 0
 		*drag = bottomSheetDragState{}
 		return anchor
@@ -142,49 +167,26 @@ func BottomSheet(c *ui.Context, open *bool, opts ...BottomSheetOptions) ui.Eleme
 	maxH := windowH * detents[len(detents)-1]
 	baseH := windowH * detents[*detent]
 	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
-	if *open {
-		if !st.shown {
-			st.exitHeight, st.exitOffset = 0, 0
-			*drag = bottomSheetDragState{}
-		}
-		st.shown = true
-		st.exitHeight, st.exitOffset = 0, 0
-	}
-	exiting := !*open
-	var show, scrimT float32
-	switch {
-	case *open && !st.appeared:
-		st.appeared = true
-		if reduce {
-			show = anchor.Jump(animChan1, 1)
-			scrimT = anchor.Jump(animChan0, 1)
-		} else {
-			anchor.Jump(animChan1, 0)
-			anchor.Jump(animChan0, 0)
-			show = 0
-			scrimT = 0
-			c.Invalidate()
-		}
-	case exiting && reduce:
-		st.shown, st.appeared = false, false
+
+	pf := st.pres.step(
+		c, anchor, animChan1, animChan0,
+		*open, reduce,
+		th.Animation(motion.DefaultSpatial),
+		th.Animation(motion.DefaultEffects),
+	)
+	if !pf.visible {
 		st.exitHeight, st.exitOffset = 0, 0
 		*drag = bottomSheetDragState{}
-		c.Invalidate()
 		return anchor
-	case exiting:
-		show = animateValue(anchor, animChan1, 0, th.Animation(motion.FastEffects), false)
-		scrimT = animateValue(anchor, animChan0, 0, th.Animation(motion.FastEffects), false)
-		if anchor.Arrived(animChan1) || (anchor.Settled(animChan1) && show <= 0.001) {
-			st.shown, st.appeared = false, false
-			st.exitHeight, st.exitOffset = 0, 0
-			*drag = bottomSheetDragState{}
-			c.Invalidate()
-			return anchor
-		}
-	default:
-		show = animateValue(anchor, animChan1, 1, th.Animation(motion.DefaultSpatial), false)
-		scrimT = animateValue(anchor, animChan0, 1, th.Animation(motion.DefaultEffects), false)
 	}
+	if *open && st.openEpoch != pf.epoch {
+		st.openEpoch = pf.epoch
+		st.exitHeight, st.exitOffset = 0, 0
+		*drag = bottomSheetDragState{}
+	} else if *open {
+		st.exitHeight, st.exitOffset = 0, 0
+	}
+	show, scrimT, exiting := pf.show, pf.scrim, pf.exiting
 
 	scrim := th.Colors.Scrim
 	if scrim.A == 0 {
@@ -225,7 +227,7 @@ func BottomSheet(c *ui.Context, open *bool, opts ...BottomSheetOptions) ui.Eleme
 
 	var back ui.Element
 	ui.Overlay(c, func() {
-		back = ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+		back = ui.Row(c.Key(st.pres.overlayKey())).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			AlignItems(ui.End).
 			Background(scrim.Alpha(0.32 * clampF32(scrimT, 0, 1)))
 		if !exiting {
@@ -286,7 +288,7 @@ func BottomSheet(c *ui.Context, open *bool, opts ...BottomSheetOptions) ui.Eleme
 			}
 		}
 
-		withExitingOverlay(c, exiting, func() {
+		withOverlayOwner(c, &st.pres.children, exiting, func() {
 			back.Children(func() {
 				rawH := startH - drag.offset
 				panelBaseH := baseH

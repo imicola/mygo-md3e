@@ -511,4 +511,34 @@ func TestImageLightboxEmptyItemsResetsSessionAndExitMonotonic(t *testing.T) {
 	if tt.FramePending() {
 		t.Fatal("lightbox exit did not settle cleanly")
 	}
+
+	// Reopen -> close -> mid-exit reopen (epoch protection) must keep lightbox open.
+	open = true
+	tt.Frame()
+	tt.Advance(600 * time.Millisecond)
+	open = false
+	tt.Frame()
+	tt.Advance(80 * time.Millisecond)
+	open = true
+	tt.Frame()
+	tt.Advance(600 * time.Millisecond)
+	if _, ok := tt.AccessByRole(ui.RoleDialog, "Image viewer"); !ok {
+		t.Fatal("lightbox reopened mid-exit was wrongly torn down")
+	}
+	if tt.FramePending() {
+		t.Fatal("reopened lightbox did not settle")
+	}
+
+	// Mid-exit dynamic Preferences.ReduceMotion toggle clears immediately with zero frames.
+	open = false
+	tt.Frame()
+	tt.Advance(60 * time.Millisecond)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if tt.FramePending() {
+		t.Fatal("mid-exit ReduceMotion left FramePending() == true")
+	}
+	tt.Advance(250 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatal("mid-exit ReduceMotion resurrected pending frames")
+	}
 }

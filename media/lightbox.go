@@ -59,12 +59,18 @@ type LightboxOptions struct {
 type (
 	lightboxStateKey    struct{}
 	lightboxShowKey     struct{}
+	lightboxScrimKey    struct{}
 	lightboxZoomAnimKey struct{}
 	lightboxSlideKey    int
+	lightboxOverlayKey  struct{ host *lightboxState }
+
+	lightboxPhase uint8
 
 	lightboxState struct {
-		shown     bool
-		appeared  bool
+		phase     lightboxPhase
+		epoch     uint64
+		lastShow  float32
+		lastScrim float32
 		localIdx  int
 		openIdx   int
 		lastIdx   int
@@ -85,6 +91,65 @@ type (
 		lastTapY  float32
 	}
 )
+
+const (
+	lightboxHidden lightboxPhase = iota
+	lightboxEntering
+	lightboxOpen
+	lightboxExiting
+
+	lightboxExitDuration = 160 * time.Millisecond
+)
+
+// lightboxEaseI is MD3E Curve I — CubicBezier(0.40, 0, 1, 1) — kept local and
+// init-free so package media stays decoupled from md3e internals and DCE-clean.
+func lightboxEaseI(t float32) float32 {
+	tf := float64(t)
+	if math.IsNaN(tf) || tf <= 0 {
+		return 0
+	}
+	if math.IsInf(tf, 1) || tf >= 1 {
+		return 1
+	}
+	const (
+		cx = 3 * 0.40
+		bx = 3*(1.0-0.40) - cx
+		ax = 1 - cx - bx
+		by = 3.0
+		ay = 1 - by
+	)
+	lo, hi := 0.0, 1.0
+	u := tf
+	for range 12 {
+		x := ((ax*u+bx)*u + cx) * u
+		err := x - tf
+		if math.Abs(err) < 1e-6 {
+			break
+		}
+		if err < 0 {
+			lo = u
+		} else {
+			hi = u
+		}
+		dx := (3*ax*u+2*bx)*u + cx
+		if dx > 1e-6 {
+			next := u - err/dx
+			if next > lo && next < hi {
+				u = next
+				continue
+			}
+		}
+		u = (lo + hi) * 0.5
+	}
+	return float32((ay*u + by) * u * u)
+}
+
+func lightboxExitAnimation() ui.Animation {
+	return ui.Animation{
+		Duration: lightboxExitDuration,
+		Ease:     lightboxEaseI,
+	}
+}
 
 // ImageLightbox shows a modal full-screen media viewer over the window while
 // *open is true, supporting zoom (1x..5x via buttons, scroll wheel, pinch,
@@ -129,9 +194,9 @@ func ImageLightbox(c *ui.Context, open *bool, items []LightboxItem, opts ...Ligh
 		if *open {
 			*open = false
 		}
-		if st.shown || st.appeared || st.zoom != minZ || st.panX != 0 || st.panY != 0 || st.dragging || !st.lastTapAt.IsZero() {
-			st.shown = false
-			st.appeared = false
+		if st.phase != lightboxHidden || st.zoom != minZ || st.panX != 0 || st.panY != 0 || st.dragging || !st.lastTapAt.IsZero() {
+			st.phase = lightboxHidden
+			st.lastShow, st.lastScrim = 0, 0
 			st.openIdx = 0
 			st.lastIdx = -1
 			st.zoom = minZ
@@ -139,6 +204,7 @@ func ImageLightbox(c *ui.Context, open *bool, items []LightboxItem, opts ...Ligh
 			st.dragging = false
 			st.lastTapAt = time.Time{}
 			anchor.Jump(lightboxShowKey{}, 0)
+			anchor.Jump(lightboxScrimKey{}, 0)
 		}
 		return anchor
 	}
@@ -158,59 +224,85 @@ func ImageLightbox(c *ui.Context, open *bool, items []LightboxItem, opts ...Ligh
 		st.localIdx = idx
 	}
 
-	if !*open && !st.shown {
+	if !*open && st.phase == lightboxHidden {
 		return anchor
-	}
-	if *open && !st.shown {
-		st.shown = true
-		st.openIdx = idx
-		st.lastIdx = idx
-		st.zoom = minZ
-		st.panX, st.panY = 0, 0
-		st.dragging = false
-		st.lastTapAt = time.Time{}
-	} else if st.lastIdx != idx {
-		st.lastIdx = idx
-		st.zoom = minZ
-		st.panX, st.panY = 0, 0
-		st.dragging = false
-		st.lastTapAt = time.Time{}
 	}
 
-	var show float32
-	switch {
-	case *open && !st.appeared:
-		st.appeared = true
-		if reduce {
-			show = anchor.Jump(lightboxShowKey{}, 1)
-		} else {
-			anchor.Jump(lightboxShowKey{}, 0)
-			show = 0
-			c.Invalidate()
+	var show, scrimT float32
+	if *open {
+		switch st.phase {
+		case lightboxHidden, lightboxExiting:
+			reopening := st.phase == lightboxExiting
+			st.epoch++
+			st.openIdx = idx
+			st.lastIdx = idx
+			st.zoom = minZ
+			st.panX, st.panY = 0, 0
+			st.dragging = false
+			st.lastTapAt = time.Time{}
+			if reduce {
+				st.phase = lightboxOpen
+				show = anchor.Jump(lightboxShowKey{}, 1)
+				scrimT = anchor.Jump(lightboxScrimKey{}, 1)
+			} else {
+				st.phase = lightboxEntering
+				if !reopening {
+					anchor.Jump(lightboxShowKey{}, 0)
+					anchor.Jump(lightboxScrimKey{}, 0)
+				}
+				show = anchor.AnimateTo(lightboxShowKey{}, 1, th.Animation(motion.DefaultSpatial))
+				scrimT = anchor.AnimateTo(lightboxScrimKey{}, 1, th.Animation(motion.DefaultEffects))
+			}
+		default: // lightboxEntering, lightboxOpen
+			if st.lastIdx != idx {
+				st.lastIdx = idx
+				st.zoom = minZ
+				st.panX, st.panY = 0, 0
+				st.dragging = false
+				st.lastTapAt = time.Time{}
+			}
+			if reduce {
+				st.phase = lightboxOpen
+				show = anchor.Jump(lightboxShowKey{}, 1)
+				scrimT = anchor.Jump(lightboxScrimKey{}, 1)
+			} else {
+				show = anchor.AnimateTo(lightboxShowKey{}, 1, th.Animation(motion.DefaultSpatial))
+				scrimT = anchor.AnimateTo(lightboxScrimKey{}, 1, th.Animation(motion.DefaultEffects))
+				if anchor.Settled(lightboxShowKey{}) && anchor.Settled(lightboxScrimKey{}) {
+					st.phase = lightboxOpen
+				}
+			}
 		}
-	case !*open && reduce:
-		st.shown, st.appeared = false, false
-		st.zoom, st.panX, st.panY = minZ, 0, 0
-		st.dragging = false
-		c.Invalidate()
-		return anchor
-	case !*open:
-		show = animateF32(anchor, lightboxShowKey{}, 0, th.Animation(motion.FastEffects), false)
-		if anchor.Arrived(lightboxShowKey{}) || (anchor.Settled(lightboxShowKey{}) && show <= 0.001) {
-			st.shown, st.appeared = false, false
+		st.lastShow, st.lastScrim = show, scrimT
+	} else {
+		wasExiting := st.phase == lightboxExiting
+		if reduce || (!wasExiting && st.lastShow <= 0.001 && st.lastScrim <= 0.001) {
+			st.phase = lightboxHidden
+			st.lastShow, st.lastScrim = 0, 0
 			st.zoom, st.panX, st.panY = minZ, 0, 0
 			st.dragging = false
-			c.Invalidate()
+			anchor.Jump(lightboxShowKey{}, 0)
+			anchor.Jump(lightboxScrimKey{}, 0)
 			return anchor
 		}
-	default:
-		show = animateF32(anchor, lightboxShowKey{}, 1, th.Animation(motion.DefaultSpatial), false)
+		st.phase = lightboxExiting
+		exitAnim := lightboxExitAnimation()
+		show = anchor.AnimateTo(lightboxShowKey{}, 0, exitAnim)
+		scrimT = anchor.AnimateTo(lightboxScrimKey{}, 0, exitAnim)
+		if anchor.Settled(lightboxShowKey{}) && anchor.Settled(lightboxScrimKey{}) {
+			st.phase = lightboxHidden
+			st.lastShow, st.lastScrim = 0, 0
+			st.zoom, st.panX, st.panY = minZ, 0, 0
+			st.dragging = false
+			return anchor
+		}
+		st.lastShow, st.lastScrim = show, scrimT
 	}
 
 	st.zoom = clampF32(st.zoom, minZ, maxZ)
 	lightboxClampPan(st)
 
-	exiting := !*open
+	exiting := st.phase == lightboxExiting
 	dismissOnScrim := true
 	if o.DismissOnScrim != nil {
 		dismissOnScrim = *o.DismissOnScrim
@@ -250,14 +342,15 @@ func ImageLightbox(c *ui.Context, open *bool, items []LightboxItem, opts ...Ligh
 	if scrim.A == 0 {
 		scrim = ui.RGB(0, 0, 0)
 	}
-	showAlpha := clampF32(show, 0, 1)
+	scrimAlpha := clampF32(scrimT, 0, 1)
+	stageScale := 0.94 + 0.06*clampF32(show, 0, 1.04)
 
 	hudTh := cinemaHUDTheme(anchor, th)
 	hudCs := hudTh.Colors
 
 	ui.Overlay(c, func() {
-		back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			Background(scrim.Alpha(0.90 * showAlpha))
+		back := ui.Box(c.Key(lightboxOverlayKey{host: st})).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Background(scrim.Alpha(0.90 * scrimAlpha))
 		if !exiting {
 			back.Modal()
 		}
@@ -304,8 +397,8 @@ func ImageLightbox(c *ui.Context, open *bool, items []LightboxItem, opts ...Ligh
 				dialog := ui.Box(c).Fill().
 					Role(ui.RoleDialog).
 					Label(firstNonEmpty(o.Label, "Image viewer")).
-					Opacity(showAlpha).
-					Scale(0.95+0.05*showAlpha, 0.95+0.05*showAlpha)
+					Opacity(scrimAlpha).
+					Scale(stageScale, stageScale)
 				dialog.Children(func() {
 					// Main zoomable/pannable stage inset slightly so scrim border remains reachable.
 					stage := ui.Box(c).Absolute().Left(48).Top(64).Right(48).Bottom(72).

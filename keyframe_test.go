@@ -35,6 +35,22 @@ func sampleKeyframes(tt *ui.Tester, duration time.Duration, fracs []float64, fn 
 	}
 }
 
+// sampleKeyframesExact advances tt to each exact absT = frac*duration and
+// renders a frame at that exact clock instant (eliminating 60Hz 16.67ms frame
+// quantization when duration/4 is not a multiple of 16.67ms, such as 160ms/4=40ms).
+func sampleKeyframesExact(tt *ui.Tester, duration time.Duration, fracs []float64, fn func(absT time.Duration, frac float64, img *image.RGBA)) {
+	var prev time.Duration
+	for _, f := range fracs {
+		absT := time.Duration(math.Round(float64(duration) * f))
+		if delta := absT - prev; delta > 0 {
+			tt.Advance(delta)
+			tt.Frame()
+			prev = absT
+		}
+		fn(absT, f, tt.Image())
+	}
+}
+
 // invertCompositedAlpha solves got = alpha*fg + (1-alpha)*bg using the RGB
 // channel with the widest contrast delta between fg and bg.
 func invertCompositedAlpha(got color.RGBA, fg, bg ui.Color) float64 {
@@ -915,4 +931,343 @@ func TestKeyframeL2AnchoredOverlaysEnterExitFlipAndModalEscape(t *testing.T) {
 	if nestTT.FramePending() {
 		t.Fatal("nested modal+menu close left pending frames")
 	}
+}
+
+func TestKeyframeL3ModalsBannerReopenAndMidReduceMotion(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	bg := ui.RGB(255, 255, 255)
+	scrimCol := th.Colors.Scrim
+	if scrimCol.A == 0 {
+		scrimCol = ui.RGB(0, 0, 0)
+	}
+
+	// 1. AlertDialog: 160ms I monotonic exit quarter points, immediate focus/A11y/input release,
+	// mid-exit reopen epoch protection, and mid-exit dynamic ReduceMotion cancellation.
+	alertOpen := false
+	behindClicks := 0
+	alertTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(460, 320).Background(bg).Children(func() {
+				openBtn := Button(c.Key("open-alert"), "Open")
+				openBtn.Absolute().Left(20).Top(20)
+				if openBtn.Clicked() {
+					alertOpen = true
+				}
+				behindBtn := Button(c.Key("behind-btn"), "Behind")
+				behindBtn.Absolute().Left(140).Top(20)
+				if behindBtn.Clicked() {
+					behindClicks++
+				}
+				AlertDialog(c.Key("kf-alert"), &alertOpen, AlertDialogOptions{
+					Headline:       "Confirm action",
+					SupportingText: "Proceed?",
+					Dismiss:        &DialogAction{Label: "Cancel"},
+					Confirm:        &DialogAction{Label: "Apply"},
+				})
+			})
+		})
+	}, 460, 320)
+	alertTT.Advance(100 * time.Millisecond)
+
+	if err := alertTT.Click("Open"); err != nil {
+		t.Fatalf("click Open: %v", err)
+	}
+	alertTT.Advance(600 * time.Millisecond)
+	if _, ok := alertTT.AccessByRole(ui.RoleAlertDialog, "Confirm action"); !ok {
+		t.Fatal("AlertDialog did not open")
+	}
+	if alertTT.FramePending() {
+		t.Fatal("AlertDialog enter did not settle")
+	}
+
+	// Trigger Escape close: on t=0, A11y gone and trigger focus restored immediately!
+	alertTT.Key(0, ui.KeyEscape)
+	if _, ok := alertTT.AccessByRole(ui.RoleAlertDialog, "Confirm action"); ok {
+		t.Fatal("AlertDialog stayed in A11y tree on logical close frame")
+	}
+	if !alertTT.Focused("Open") {
+		t.Fatal("AlertDialog did not restore focus to opener immediately on logical close")
+	}
+	// Sample scrim corner pixel (4, 4) across 160ms I quarter points.
+	prevScrimA := 1.0
+	sampleKeyframesExact(alertTT, 160*time.Millisecond, keyframeQuarterFracs, func(absT time.Duration, frac float64, img *image.RGBA) {
+		wantA := 0.32 * (1 - cubicBezierY(0.40, 0, 1, 1, frac))
+		px := img.RGBAAt(4, 4)
+		assertCompositedAlphaNear(t, "AlertDialog exit scrim "+absT.String(), px, scrimCol, bg, wantA, 2)
+		gotA := invertCompositedAlpha(px, scrimCol, bg)
+		if gotA > prevScrimA+0.015 {
+			t.Fatalf("AlertDialog exit scrim re-darkened at %v: prev=%.3f got=%.3f", absT, prevScrimA, gotA)
+		}
+		prevScrimA = gotA
+	})
+	alertTT.Advance(20 * time.Millisecond)
+	if alertTT.FramePending() {
+		t.Fatal("AlertDialog exit left FramePending() == true after 160ms")
+	}
+
+	// Clicking background button works immediately during the 160ms exit window!
+	alertOpen = true
+	alertTT.Frame()
+	alertTT.Advance(600 * time.Millisecond)
+	alertOpen = false
+	alertTT.Frame()
+	alertTT.Advance(40 * time.Millisecond)
+	if err := alertTT.Click("Behind"); err != nil {
+		t.Fatalf("background button blocked during AlertDialog 160ms exit: %v", err)
+	}
+	if behindClicks != 1 {
+		t.Fatalf("behindClicks=%d, want 1", behindClicks)
+	}
+	alertTT.Advance(200 * time.Millisecond)
+
+	// Mid-exit reopen (epoch protection): closing then reopening at t=80ms keeps dialog open cleanly.
+	alertOpen = true
+	alertTT.Frame()
+	alertTT.Advance(600 * time.Millisecond)
+	alertOpen = false
+	alertTT.Frame()
+	alertTT.Advance(80 * time.Millisecond)
+	alertOpen = true
+	alertTT.Frame()
+	alertTT.Advance(600 * time.Millisecond)
+	if _, ok := alertTT.AccessByRole(ui.RoleAlertDialog, "Confirm action"); !ok {
+		t.Fatal("AlertDialog reopened mid-exit was wrongly torn down")
+	}
+	if alertTT.FramePending() {
+		t.Fatal("reopened AlertDialog did not settle")
+	}
+
+	// Mid-exit dynamic Preferences.ReduceMotion toggle snaps to hidden with zero frames.
+	alertOpen = false
+	alertTT.Frame()
+	alertTT.Advance(60 * time.Millisecond)
+	alertTT.SetPreferences(ui.Preferences{ReduceMotion: true})
+	assertCompositedAlphaNear(t, "AlertDialog mid-exit ReduceMotion", alertTT.Image().RGBAAt(4, 4), scrimCol, bg, 0, 2)
+	assertReduceMotionZeroFrames(t, alertTT, 250*time.Millisecond)
+	alertTT.SetPreferences(ui.Preferences{ReduceMotion: false})
+
+	// 2. FullScreenDialog: full 160ms I exit (no longer dropped by DialogBase) + immediate focus return.
+	fsOpen := false
+	fsClosed := 0
+	fsTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(460, 320).Background(bg).Children(func() {
+				btn := Button(c.Key("open-fs"), "Edit")
+				btn.Absolute().Left(20).Top(20)
+				if btn.Clicked() {
+					fsOpen = true
+				}
+				FullScreenDialog(c.Key("kf-fs"), &fsOpen, FullScreenDialogOptions{
+					Title:     "Editor",
+					SaveLabel: "Save",
+					OnClose:   func() { fsClosed++ },
+					Content:   func() ui.Element { return ui.Text(c, "Body copy") },
+				})
+			})
+		})
+	}, 460, 320)
+	fsTT.Advance(100 * time.Millisecond)
+	if err := fsTT.Click("Edit"); err != nil {
+		t.Fatalf("click Edit: %v", err)
+	}
+	fsTT.Advance(600 * time.Millisecond)
+	if _, ok := fsTT.AccessByRole(ui.RoleDialog, "Editor"); !ok {
+		t.Fatal("FullScreenDialog did not open")
+	}
+	fsTT.Key(0, ui.KeyEscape)
+	if fsClosed != 1 {
+		t.Fatalf("FullScreenDialog OnClose=%d, want 1", fsClosed)
+	}
+	if !fsTT.Focused("Edit") {
+		t.Fatal("FullScreenDialog did not restore focus immediately on close")
+	}
+	fsTT.Advance(40 * time.Millisecond)
+	// Must still visibly render during 160ms I exit (not 0ms cut like DialogBase).
+	midFS := fsTT.Image().RGBAAt(230, 160)
+	if midFS == (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Fatal("FullScreenDialog vanished at 0ms instead of running 160ms I exit")
+	}
+	fsTT.Advance(160 * time.Millisecond)
+	if fsTT.FramePending() {
+		t.Fatal("FullScreenDialog exit left FramePending() == true")
+	}
+	if endFS := fsTT.Image().RGBAAt(230, 160); endFS != (color.RGBA{R: 255, G: 255, B: 255, A: 255}) {
+		t.Fatalf("FullScreenDialog left residue after exit: %+v", endFS)
+	}
+
+	// 3. DatePickerModal: 160ms I monotonic scrim & panel exit + draft discard.
+	dpOpen := false
+	picked := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	dpTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(460, 520).Background(bg).Children(func() {
+				btn := Button(c.Key("open-dp"), "Pick date")
+				btn.Absolute().Left(20).Top(20)
+				if btn.Clicked() {
+					dpOpen = true
+				}
+				DatePicker(c.Key("kf-dp"), &picked, DatePickerOptions{
+					Mode: DatePickerModal,
+					Open: &dpOpen,
+				})
+			})
+		})
+	}, 460, 520)
+	dpTT.Advance(100 * time.Millisecond)
+	if err := dpTT.Click("Pick date"); err != nil {
+		t.Fatalf("click Pick date: %v", err)
+	}
+	dpTT.Advance(600 * time.Millisecond)
+	if _, ok := dpTT.AccessByRole(ui.RoleDialog, "Choose date"); !ok {
+		t.Fatal("DatePickerModal did not open")
+	}
+	dpTT.Key(0, ui.KeyEscape)
+	if !dpTT.Focused("Pick date") {
+		t.Fatal("DatePickerModal did not immediately restore focus on close")
+	}
+	sampleKeyframesExact(dpTT, 160*time.Millisecond, keyframeQuarterFracs, func(absT time.Duration, frac float64, img *image.RGBA) {
+		wantA := 0.32 * (1 - cubicBezierY(0.40, 0, 1, 1, frac))
+		assertCompositedAlphaNear(t, "DatePickerModal exit scrim "+absT.String(), img.RGBAAt(4, 4), scrimCol, bg, wantA, 2)
+	})
+	dpTT.Advance(20 * time.Millisecond)
+	if dpTT.FramePending() {
+		t.Fatal("DatePickerModal exit left FramePending() == true")
+	}
+
+	// 4. ModalBottomSheet & StandardBottomSheet: 160ms I monotonic exit + mid-exit ReduceMotion.
+	sheetOpen := false
+	sheetTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(420, 360).Background(bg).Children(func() {
+				BottomSheet(c.Key("kf-sheet"), &sheetOpen, BottomSheetOptions{
+					Modal:   true,
+					Label:   "Modal Sheet",
+					Content: func() ui.Element { return ui.Text(c, "Sheet body") },
+				})
+			})
+		})
+	}, 420, 360)
+	sheetOpen = true
+	sheetTT.Frame()
+	sheetTT.Advance(600 * time.Millisecond)
+	sheetOpen = false
+	sheetTT.Frame()
+	sampleKeyframesExact(sheetTT, 160*time.Millisecond, keyframeQuarterFracs, func(absT time.Duration, frac float64, img *image.RGBA) {
+		wantA := 0.32 * (1 - cubicBezierY(0.40, 0, 1, 1, frac))
+		assertCompositedAlphaNear(t, "ModalBottomSheet exit scrim "+absT.String(), img.RGBAAt(4, 4), scrimCol, bg, wantA, 2)
+	})
+	sheetTT.Advance(20 * time.Millisecond)
+	if sheetTT.FramePending() {
+		t.Fatal("ModalBottomSheet exit left FramePending() == true")
+	}
+
+	stdOpen := true
+	stdTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Column(c).Size(320, 300).Background(bg).Justify(ui.End).Children(func() {
+				BottomSheet(c.Key("std-sheet"), &stdOpen, BottomSheetOptions{
+					Height:  160,
+					Label:   "Std Sheet",
+					Content: func() ui.Element { return ui.Text(c, "Inline content") },
+				})
+			})
+		})
+	}, 320, 300)
+	stdTT.Frame()
+	stdOpen = false
+	stdTT.Frame()
+	if _, ok := stdTT.AccessByRole(ui.RoleRegion, "Std Sheet"); ok {
+		t.Fatal("StandardBottomSheet stayed in A11y tree on close frame")
+	}
+	stdTT.Advance(40 * time.Millisecond)
+	stdTT.SetPreferences(ui.Preferences{ReduceMotion: true})
+	assertReduceMotionZeroFrames(t, stdTT, 250*time.Millisecond)
+
+	// 5. NavigationDrawer: Modal 160ms I scrim exit + Inline 160ms I close with focus evacuation.
+	drawerOpen := true
+	inlineSel := 0
+	drawerTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Row(c).Size(480, 300).Background(bg).Children(func() {
+				NavigationDrawer(c.Key("inline-drawer"), []NavigationDrawerItem{
+					{Label: "Inbox"},
+					{Label: "Sent"},
+				}, NavigationDrawerOptions{
+					Open:     &drawerOpen,
+					Selected: &inlineSel,
+					Width:    240,
+				})
+				ui.Column(c).Grow(1).Children(func() {
+					Button(c.Key("main-btn"), "Main")
+				})
+			})
+		})
+	}, 480, 300)
+	drawerTT.Advance(100 * time.Millisecond)
+	if err := drawerTT.Click("Inbox"); err != nil {
+		t.Fatalf("click Inbox in inline drawer: %v", err)
+	}
+	drawerOpen = false
+	drawerTT.Frame()
+	if drawerTT.Focused("Inbox") {
+		t.Fatal("closing inline NavigationDrawer did not evacuate focus from collapsed item")
+	}
+	drawerTT.Advance(200 * time.Millisecond)
+	if drawerTT.FramePending() {
+		t.Fatal("inline NavigationDrawer 160ms I close left pending frames")
+	}
+
+	// 6. Banner: 200ms S expand & 180ms I Collapse exit smoothly moving sibling below + mid-exit ReduceMotion.
+	bannerOpen := true
+	banTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Column(c).Size(440, 220).Background(bg).Padding(16).Gap(8).Children(func() {
+				Banner(c.Key("kf-banner"), "Offline mode active.", BannerOptions{
+					Tone:        ToneWarning,
+					Title:       "Offline",
+					Open:        &bannerOpen,
+					Dismissible: true,
+				})
+				ui.Box(c.Key("below-box")).Size(200, 36).Background(ui.RGB(40, 120, 220)).Children(func() {
+					ui.Text(c, "Below Banner")
+				})
+			})
+		})
+	}, 440, 220)
+	banTT.Frame()
+	openBelow, ok := banTT.Find("Below Banner")
+	if !ok {
+		t.Fatal("sibling Below Banner not found when open")
+	}
+	bannerOpen = false
+	banTT.Frame()
+	if _, ok := banTT.AccessByRole(ui.RoleAlert, "Offline: Offline mode active."); ok {
+		t.Fatal("dismissed Banner stayed in A11y tree on close frame")
+	}
+	banTT.Advance(45 * time.Millisecond)
+	midBelow, ok := banTT.Find("Below Banner")
+	if !ok {
+		t.Fatal("sibling Below Banner not found mid-collapse")
+	}
+	banTT.Advance(180 * time.Millisecond)
+	closedBelow, ok := banTT.Find("Below Banner")
+	if !ok {
+		t.Fatal("sibling Below Banner not found after collapse")
+	}
+	if !(midBelow.Y < openBelow.Y && closedBelow.Y < midBelow.Y) {
+		t.Fatalf("Banner 180ms I collapse did not move sibling smoothly upward: open=%.1f mid=%.1f closed=%.1f",
+			openBelow.Y, midBelow.Y, closedBelow.Y)
+	}
+	if banTT.FramePending() {
+		t.Fatal("Banner collapse left pending frames")
+	}
+	// Re-expand and toggle ReduceMotion mid-collapse -> immediate zero frames.
+	bannerOpen = true
+	banTT.Frame()
+	banTT.Advance(240 * time.Millisecond)
+	bannerOpen = false
+	banTT.Frame()
+	banTT.Advance(45 * time.Millisecond)
+	banTT.SetPreferences(ui.Preferences{ReduceMotion: true})
+	assertReduceMotionZeroFrames(t, banTT, 250*time.Millisecond)
 }

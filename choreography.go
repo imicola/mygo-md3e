@@ -450,3 +450,42 @@ func (p *presence) step(
 	p.lastShow, p.lastScrim = show, scrim
 	return presenceFrame{show: show, scrim: scrim, visible: true, exiting: true, epoch: p.epoch}
 }
+
+type stageGenKey struct {
+	gen uint64
+}
+
+// ghostCancelBoolState tracks an ElementTransition host's active exit window
+// for a boolean open/expanded state so toggling ReduceMotion mid-transition
+// increments a stage generation key once, dropping in-flight exit ghosts on
+// the exact frame without disturbing steady-state element IDs or focus.
+type ghostCancelBoolState struct {
+	initialized bool
+	lastOpen    bool
+	wasReduce   bool
+	activeUntil time.Time
+	gen         uint64
+}
+
+func (g *ghostCancelBoolState) step(now time.Time, open, reduce bool, window time.Duration) uint64 {
+	if !g.initialized {
+		g.initialized = true
+		g.lastOpen = open
+		g.wasReduce = reduce
+		return g.gen
+	}
+	if open != g.lastOpen {
+		g.lastOpen = open
+		if !reduce && window > 0 {
+			g.activeUntil = now.Add(window)
+		} else {
+			g.activeUntil = time.Time{}
+		}
+	}
+	if !g.wasReduce && reduce && !g.activeUntil.IsZero() && now.Before(g.activeUntil) {
+		g.gen++
+		g.activeUntil = time.Time{}
+	}
+	g.wasReduce = reduce
+	return g.gen
+}

@@ -1,8 +1,6 @@
 package md3e
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/internal/mdicon"
@@ -51,6 +49,10 @@ const (
 	fabMenuGap       = 8
 	fabMenuTriggerTo = 12
 )
+
+type fabMenuState struct {
+	pres presence
+}
 
 // FABMenu builds a Material Design 3 Expressive FAB menu: a standard 56 DIP
 // FAB that opens a scrim-covered menu of two to six large pill items, each with
@@ -113,22 +115,26 @@ func FABMenu(c *ui.Context, items []FABMenuItem, opts ...FABMenuOptions) ui.Elem
 		*open = !*open
 	}
 	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
+	st := localPtr(trigger, animChan5, func() *fabMenuState { return &fabMenuState{} })
 	if inExitingOverlay(c) {
 		if *open {
 			*open = false
 		}
-		return trigger
+	} else if !disabled {
+		registerChildOverlayOpen(c, open)
 	}
 	wantOpen := *open && !disabled
-	showTarget := float32(0)
-	if wantOpen {
-		showTarget = 1
-	}
-	show := clampF32(animateValue(trigger, animChan3, showTarget, th.Animation(motion.FastEffects), reduce), 0, 1)
-	if !wantOpen && (reduce || show <= 0.01) {
+	pf := st.pres.step(
+		c, trigger, animChan3, animChan4,
+		wantOpen, reduce,
+		th.Animation(motion.DefaultSpatial),
+		th.Animation(motion.DefaultEffects),
+	)
+	if !pf.visible {
 		return trigger
 	}
-	exiting := !wantOpen
+	show := clampF32(pf.scrim, 0, 1)
+	exiting := pf.exiting
 	// Hide the trigger while the menu is open so its rounded square never shows
 	// behind the circular close button; while exiting, cross-fade it cleanly back in.
 	if exiting {
@@ -144,14 +150,14 @@ func FABMenu(c *ui.Context, items []FABMenuItem, opts ...FABMenuOptions) ui.Elem
 	closePal, itemPal := fabMenuPalettes(th, o.Color)
 
 	ui.Overlay(c, func() {
-		back := ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+		back := ui.Row(c.Key(st.pres.overlayKey())).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			Background(scrim.Alpha(0.32 * show)).
 			IgnoreInput(exiting).
 			AccessHidden(exiting)
 		if !exiting {
 			back.Modal()
 		}
-		withExitingOverlay(c, exiting, func() {
+		withOverlayOwner(c, &st.pres.children, exiting, func() {
 			back.Children(func() {
 				// A plain anchor inside the modal keeps the panel and the close
 				// button in the dialog's focus scope: an AttachTo(trigger) would
@@ -340,11 +346,11 @@ func fabMenuItem(c *ui.Context, th *Theme, item *FABMenuItem, i int, basePal but
 }
 
 // fabMenuEntryAnimation returns the spring that brings an overlay element in,
-// with delay steps of i for the staggered items.
+// with MD3E visible-ordinal stagger delay min(20ms * i, 120ms).
 func fabMenuEntryAnimation(th *Theme, i int) ui.Animation {
 	a := th.Animation(motion.FastSpatial)
-	if i > 0 {
-		a.Delay = time.Duration(i) * 40 * time.Millisecond
+	if d := staggerDelay(i); d > 0 {
+		a.Delay = d
 	}
 	return a
 }
