@@ -53,7 +53,8 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── theme.go                # M3/M9/M17: md3e.Theme（含 Density/MonoFont/SurfaceStyle）、ThemeScope、AnimatedThemeScope、LerpTheme 与 ui.Theme 桥接
 ├── surface.go              # M3/M9/M17: 无框 Tonal Surface、Elevation 阴影、暗色 E2/E3 顶部反射 (PaintTopSpecular)、高对比 1.5 DIP 边界与 Backdrop
 ├── typography.go           # M3/M9: Text、TextWith、TabularNums、ApplyTypeStyle 与 TypeStyleOf 排版辅助
-├── ripple.go               # M3: StateLayer 状态层（Hover/Focus/Pressed/Dragged）与 Expressive Ripple
+├── choreography.go         # M18: 零 init() 动效编排底座（O/I/S 曲线、paintRamp、presence+epoch 模态宿主、anchoredTransition、staggerDelay）
+├── ripple.go               # M3/M18: StateLayer 状态层（paintRamp 140ms/180ms O，零树重建）与 Expressive Ripple（220ms O / 120ms I）
 ├── button.go               # M4: Expressive Button (Filled/Tonal/Elevated/Outlined/Text × XS-XL)
 ├── iconbutton.go           # M4: IconButton & ToggleIconButton（Round/Square 变形）
 ├── buttongroup.go          # M4: ButtonGroup (Connected / Standard 邻居挤压与动态圆角)
@@ -78,7 +79,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── list.go                 # M7: Expressive List & ListItem（分段圆角、前/尾槽位）
 ├── navbar.go               # M7: NavigationBar
 ├── navrail.go              # M7: NavigationRail（支持折叠/展开、FastSpatial 纵向滑移指示器与可选引导竖条）
-├── transition.go           # 页面切换过渡容器（PageTransition / AnimatedContent：FadeThrough / SharedAxisY / SharedAxisX / None）
+├── transition.go           # M8/M18: 页面切换过渡容器（PageTransition / AnimatedContent：FadeThrough 90ms I + 180ms O 顺序两段 / SharedAxis 24 DIP + 120ms I / None）
 ├── navdrawer.go            # M7: ModalNavigationDrawer & DismissibleNavigationDrawer
 ├── tabs.go                 # M7: PrimaryTabs & SecondaryTabs
 ├── carousel.go             # M7: Carousel（Hero / MultiBrowse / Uncontained）
@@ -145,7 +146,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 │   └── dce_test.go         # Zero-Bloat / 死代码消除链接边界测试
 ├── compat_m16_test.go      # M16.1: 外部消费者 API 兼容夹具与锁版 611bbf74402f 上游新能力回归测试
 ├── contrast_matrix_test.go # M17: 根包组件与 LerpTheme sRGB 对比度矩阵、SurfaceStyle 透传、顶部反射与去框/高对比 1.5 DIP 像素回归测试
-├── keyframe_test.go        # M16.3: §12.4 动效关键帧测试基础设施（O/I/S 曲线、合成 alpha、过冲上界、纯 Hover 零重建）
+├── keyframe_test.go        # M16.3/M18: §12.3–12.4 L1–L5 全量动效关键帧回归矩阵（O/I/S 四分点、合成 alpha、过冲上界、纯 Hover 零重建、重开 epoch、三态 ReduceMotion）
 ├── golden_test.go          # 纯几何 Golden 视觉基线测试（testdata/）
 └── examples/
     ├── m2-demo/            # M2: 独立可运行的令牌/动效/形状预览模块
@@ -200,6 +201,7 @@ MyGo 的 `ui.Context` 本身携带有 `*ui.Theme`（通过 `c.Theme()` 读取、
    - 正确做法：外层通过 `c.Key(k)` 传递给组合组件最外层根元素；内部每个固定子槽位使用自身稳定位置或子级明确 key（如 `c.Key("arrow")`），绝不在外层未消费 key 时抢先创建辅助兄弟节点偷走 `c.Key(...)`。
 4. **通用视觉基础设施复用**：
    - 所有容器背景、圆角、阴影及 tonal elevation 通过 `surface.go` 的统一原语绘制，禁止在各组件中硬编码阴影参数或散落写死色值。
-   - 所有交互组件的 Hover / Focus / Pressed 状态层叠加及 Ripple 波纹通过 `ripple.go` 的统一附加器（`AttachStateLayer` / `AttachRipple`）处理。
+   - 所有交互组件的 Hover / Focus / Pressed 状态层叠加及 Ripple 波纹通过 `ripple.go` 与 `choreography.go` 的统一原语（`AttachStateLayer` / `AttachRipple`、`paintRamp` 140ms/180ms `O` 曲线与自收敛节拍）在 `DrawOver` 局部驱动，纯 Hover 零树重建。
+   - L2 锚定浮层（`anchoredTransition` / `anchoredAboveTransition` `180ms O` / `130ms I` + `AttachedOrigin` + `Flip`）、L3 重模态（共享 `presence` + `epoch` + `overlayHostKey` + `160ms I` 单调退场 + 触发器焦点立即归还）及错峰延迟（`staggerDelay`）统一收口在零 `init()` 的 `choreography.go`，遵循“每个自由度仅受一个时钟控制”原则。
    - 所有内置小图标从 `internal/mdicon` 统一提取，避免多个组件各自复制同一 SVG 路径字符串。
    - `RoundedPolygon.WriteTo(dst, rect)` 将单位方形内的轮廓写入调用方持有的 `ui.Path`。用 `shape.ClipShapeTo` 可以复用同一个缓冲完成裁切。控件将跨帧使用的绘制缓冲放在 `ui.Local` 中。MyGo 在 `FillPath`、`StrokePath` 和 `ClipPath` 调用期间展开路径，回调可以依次复用缓冲。退场元素仍使用其保存的几何和视觉参数绘制。

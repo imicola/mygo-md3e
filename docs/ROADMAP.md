@@ -107,19 +107,19 @@ flowchart LR
 
 ---
 
-#### M18 — 全组件 Motion Choreography（动效编排）深度重构
+#### M18 — 全组件 Motion Choreography（动效编排）深度重构（已完成）
 > **目标**：落地单一时钟所有权与私有助手（`paintRamp` / `presence` / `anchoredTransition` / `staggerDelay`），按 `§12.3` L1–L5 参数表补齐全库进退场并通过关键帧测试。
 
-- [ ] **M18.1 L1 状态层与私有助手底座（`ripple.go` + `surface.go`）**
-  - 引入 `paintRamp`（`140ms O` 进入 / `180ms O` 离开，中途反转按剩余幅度比例缩放）替代硬指数 `exp(-28t)`，Ripple 调整为 `220ms O` 扩散 + `120ms I` 释放，守住纯 Hover 零树重建与离屏零帧；
-  - 落地共享的 `presence`（含 `epoch` 防退场重开错杀）、`anchoredTransition` 与 `staggerDelay`（`min(20ms×ordinal, 120ms)`），前置确定 `Popover` 关闭规则供浮层复用。
-- [ ] **M18.2 L2 锚定浮层与 L3 重模态完整 Enter + Exit 编排**
-  - `PlainTooltip`、`RichTooltip`、`Menu`（含子菜单）、`SplitButton` 统一接入 `180ms O` / `130ms I`（`AttachedOrigin` + `Flip`）；
-  - `AlertDialog`、`FullScreenDialog`、`Modal/Standard BottomSheet`、`NavigationDrawer`、`DatePicker`、`ImageLightbox`、`Banner` 统一接入 `DefaultSpatial` 入场 + `DefaultEffects` 遮罩 + **`160ms I` 单调退场**（杜绝退场过冲），逻辑关闭同帧撤 `Modal`/隔离 A11y/清除子层。
-- [ ] **M18.3 L4 结构折叠与 L5 页面过渡升级**
-  - `TreeView` 分支、`NavigationRail` 展开/收起、`List` 分段接入平滑过渡（`200ms S` / `180ms I` + `Collapse`；虚拟行不做批量 Exit）；
-  - `PageTransition` 的 `FadeThrough` 升级为 `90ms I` + `180ms O`（`Scale 0.98→1`, `AfterExits: true` 杜绝双正文叠字），`SharedAxis` 移 `24 DIP` + `120ms I` 退场；
-  - 全量补齐 L1–L5 关键帧、半途反向、重复打开、主题/系统级及中途切换 `ReduceMotion` 回归测试。
+- [x] **M18.1 L1 状态层与私有助手底座（`choreography.go` + `ripple.go` + `surface.go`，提交 `59bb5f1`）**
+  - 新增零 `init()`、零全局表的 [choreography.go](../choreography.go)，落地标准 `O`/`I`/`S` 三次贝塞尔曲线、`paintRamp`（`140ms O` 进入 / `180ms O` 离开，中途反转按剩余幅度比例 `[16ms, baseDur]` 缩放时长）、`presence`+`epoch`+`overlayHostKey`+触发器焦点立即归还、`anchoredTransition`/`anchoredAboveTransition`、`staggerDelay`（`min(20ms×ordinal, 120ms)`）与 `l3ExitAnimation`（`160ms I`）；
+  - 全库态层与悬停微交互（`ripple.go`、`surface.go`、`virtuallist.go`、`card.go`、`checkbox.go`/`radio.go`/`switch.go`/`slider.go`/`textfield.go`/`tiles.go`/`appbar.go`/`adaptive.go`/`shell.go`/`datepicker.go`/`treeview.go`）迁离指数 `exp(-28t)` 改用 `paintRamp` + 自适应 `paintFrameStep`（120Hz 节拍、`Move` 零多余重建），Ripple 升级为 `220ms O` 扩散 + `120ms I` 释放，通过 L1 四分点、20 钮连扫 0 次 view build 与离屏零帧回归测试。
+- [x] **M18.2 L2 锚定轻浮层与 L3 重模态完整 Enter + Exit 编排（提交 `cf5ecb1` & `39890e6`）**
+  - **L2（`cf5ecb1`）**：`PlainTooltip`、`RichTooltip`、`Menu`（`DropdownMenu`/`MenuButton`/`ContextMenu`/多级子菜单与 `Breadcrumb` 溢出菜单）及 `SplitButton` 统一接入 `AttachedOrigin()` + `180ms O` / `130ms I`（`Flip` 边缘镜像），并在打开态注册 `registerChildOverlayOpen` 守住模态内首次 `Escape` 仅关子菜单的单一关闭裁判规则；
+  - **L3（`39890e6`）**：`AlertDialog`、`FullScreenDialog`、`ModalBottomSheet`、`ModalNavigationDrawer`、`DatePickerModal`、`FABMenu` 统一迁入共享 `presence` 模态宿主（`DefaultSpatial` 入场 + `DefaultEffects` 遮罩 + **`160ms I` 单调退场**，彻底消除 `DialogBase` 父子同撤丢退场与退场过冲），逻辑关闭同帧撤 `Modal`、隔离 A11y、清理子浮层并立即归还触发器焦点，移除 `ReduceMotion` 多余 `c.Invalidate()`；`media.ImageLightbox` 同步升级 `DefaultSpatial`/`DefaultEffects` 分离入场 + `160ms I` 退场 + `epoch` 防重开错杀；内联 `NavigationDrawer` 接入 `160ms I` 收起与焦点撤离，受控 `Banner`（`Open != nil`）与 `StandardBottomSheet`（`Modal: false`）落地真实布局高度 `ClipY().Height(progress * H)` 平滑收拢。
+- [x] **M18.3 L4 结构折叠、L5 页面过渡升级与关键帧全量验收（提交 `7932a1a`，基线补齐 `aa8eee6`）**
+  - **L4**：`TreeView` 分支接入 `200ms S` / `180ms I`（`Collapse: true, Opacity: 1`）与槽位锁步平移、收起前将子树焦点安全归还父行并消除折叠分支多余行距；`NavigationRail` 对 `DefaultSpatial` 宽度施加 `[80, availW]` 钳位；非虚拟化 `List` 行挂载单一时钟 `Position+Height` 过渡（禁止 `Colors`/`Width` 双驱，虚拟表/列表保持零批量 Exit）；
+  - **L5**：`PageTransition` 的 `TransitionFadeThrough` 升级为顺序两段式（`90ms I` 旧页退尽 → `180ms O` `Scale 0.98→1` 新页入场，`AfterExits: true` 彻底消除叠字），`SharedAxisX`/`Y` 调整为 `24 DIP` + `120ms I` 退场（`ExitDelay: -1`），并在过渡期内支持动态开启 `ReduceMotion` 当帧撤清幽灵；
+  - **全量验证**：`keyframe_test.go` 与 `media/image_test.go` 补齐 L1–L5 四分点、半途反向、贴底上翻、重开 `epoch`、逻辑关闭即刻穿透与主题/系统/中途切换 `ReduceMotion` 三态回归；同步补齐 Windows 进度条默认 Golden 基线与含空格路径 DCE 测试（`aa8eee6`），全仓 13 包、6 组 Golden 零漂移、DCE（Windows Go 1.27.3 Button `14.62 MB`）、RetainedHeap（`505 KB`）、Compat 及四平台交叉编译全绿。
 
 ---
 
