@@ -135,7 +135,7 @@ func TestPlainTooltipDelayEscapeAndDescription(t *testing.T) {
 	}
 	cx, cy := center(info.Bounds)
 	tt.Move(cx, cy)
-	tt.Advance(700 * time.Millisecond)
+	tt.Advance(850 * time.Millisecond)
 	if !tt.HasText("Share with others") {
 		t.Fatal("the tooltip does not show after the hover delay")
 	}

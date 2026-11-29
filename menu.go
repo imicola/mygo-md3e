@@ -1,8 +1,6 @@
 package md3e
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/internal/mdicon"
@@ -95,6 +93,8 @@ func DropdownMenu(c *ui.Context, label string, items []MenuItem, opts ...MenuOpt
 		if (disabled || inExitingOverlay(c)) && *open {
 			*open = false
 			c.Invalidate()
+		} else if !disabled && !inExitingOverlay(c) {
+			registerChildOverlayOpen(c, open)
 		}
 		ink := cs.OnSurface
 		chevronInk := cs.OnSurfaceVariant
@@ -174,6 +174,8 @@ func MenuButton(c *ui.Context, label string, icon IconDraw, items []MenuItem, op
 		if (disabled || inExitingOverlay(c)) && *open {
 			*open = false
 			c.Invalidate()
+		} else if !disabled && !inExitingOverlay(c) {
+			registerChildOverlayOpen(c, open)
 		}
 		openActive := *open && !disabled
 		openT := clampF32(animateEffect(c, trigger, th, animChan0, boolFloat(openActive), motion.FastEffects), 0, 1)
@@ -254,6 +256,7 @@ func ContextMenu(c *ui.Context, target ui.Element, items []MenuItem, opts ...Men
 		*open = false
 		return target
 	}
+	registerChildOverlayOpen(c, open)
 	m := ui.ContextMenuBase(c, target, open)
 	m.Popup(func(panel ui.Element) {
 		styleMenuPanel(c, th, panel, o)
@@ -281,12 +284,8 @@ func styleMenuPanel(c *ui.Context, th *Theme, panel ui.Element, o MenuOptions) {
 	}
 	attachTopSpecular(panel, th, tokens.Level2, [4]float32{panelRadius, panelRadius, panelRadius, panelRadius})
 	ApplyElevationShadows(th, panel, tokens.Level2)
-	if !(th.ReduceMotion || c.Preferences().ReduceMotion) {
-		panel.Transition(ui.ElementTransition{
-			Duration: 130 * time.Millisecond,
-			Enter:    &ui.Motion{Opacity: 0, Scale: 0.92, Y: -6, Flip: true},
-		})
-	}
+	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
+	panel.Transition(anchoredTransition(anchoredEnterDur, anchoredExitDur, reduce))
 	if o.Label != "" {
 		panel.Label(o.Label)
 	}

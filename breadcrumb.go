@@ -179,6 +179,8 @@ func Breadcrumb(c *ui.Context, items []BreadcrumbItem, opts ...BreadcrumbOptions
 
 	if disabledAll || inExitingOverlay(c) || len(items) <= 1 {
 		st.open = false
+	} else {
+		registerChildOverlayOpen(c, &st.open)
 	}
 
 	if len(items) == 0 {

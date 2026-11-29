@@ -1,8 +1,6 @@
 package md3e
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/internal/mdicon"
@@ -264,13 +262,8 @@ func SplitButton(c *ui.Context, label string, opts ...SplitButtonOptions) (group
 			panel.AttachTo(arrow, ui.AnchorBottomEnd, ui.AnchorTopEnd).
 				AttachedOrigin().
 				Margin(4, 0, 4, 0).
-				AttachEdgeMargin(8)
-			if !reduce {
-				panel.Transition(ui.ElementTransition{
-					Duration: 140 * time.Millisecond,
-					Enter:    &ui.Motion{Opacity: 0, Scale: 0.94, Y: -4, Flip: true},
-				})
-			}
+				AttachEdgeMargin(8).
+				Transition(anchoredTransition(anchoredEnterDur, anchoredExitDur, reduce))
 		}
 	}
 	return group, action, arrow, open

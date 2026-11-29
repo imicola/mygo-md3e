@@ -633,3 +633,286 @@ func TestKeyframeL1StateLayerRippleSweepAndMidReduceMotion(t *testing.T) {
 		t.Fatal("offscreen hovered button left FramePending() == true")
 	}
 }
+
+func TestKeyframeL2AnchoredOverlaysEnterExitFlipAndModalEscape(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	bg := ui.RGB(255, 255, 255)
+
+	// Helper: count non-background pixels inside rect.
+	inkInRect := func(img *image.RGBA, r ui.Rect) int {
+		b := img.Bounds()
+		x0 := max(int(math.Floor(float64(r.X))), b.Min.X)
+		y0 := max(int(math.Floor(float64(r.Y))), b.Min.Y)
+		x1 := min(int(math.Ceil(float64(r.X+r.W))), b.Max.X)
+		y1 := min(int(math.Ceil(float64(r.Y+r.H))), b.Max.Y)
+		n := 0
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				px := img.RGBAAt(x, y)
+				if keyframeAbsInt(int(px.R)-int(bg.R)) > 4 ||
+					keyframeAbsInt(int(px.G)-int(bg.G)) > 4 ||
+					keyframeAbsInt(int(px.B)-int(bg.B)) > 4 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+
+	// 1. PlainTooltip: 180ms O enter + 130ms I non-instant exit + Preferences.ReduceMotion zero frames.
+	tipTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(260, 180).Background(bg).Children(func() {
+				btn := Button(c.Key("tip-btn"), "Info")
+				btn.Absolute().Left(80).Top(100)
+				PlainTooltip(c, btn, "Tooltip help")
+			})
+		})
+	}, 260, 180)
+	tipTT.Advance(100 * time.Millisecond)
+	tipBtn := buttonInfo(t, tipTT, ui.RoleButton, "Info")
+	tipTT.Move(center(tipBtn.Bounds))
+	tipTT.Advance(650 * time.Millisecond) // past 600ms tooltip delay
+	tipTT.Advance(200 * time.Millisecond) // settle 180ms O enter
+	tipRect, ok := tipTT.Find("Tooltip help")
+	if !ok {
+		t.Fatal("PlainTooltip did not open after hover delay")
+	}
+	if tipTT.FramePending() {
+		t.Fatal("PlainTooltip enter did not settle")
+	}
+	// Dismiss with Escape: must run 130ms I exit (still visually drawn at t=40ms, gone by t=160ms).
+	tipTT.Key(0, ui.KeyEscape)
+	tipTT.Advance(40 * time.Millisecond)
+	if inkInRect(tipTT.Image(), tipRect) == 0 {
+		t.Fatal("PlainTooltip vanished at 0ms instead of running 130ms I exit transition")
+	}
+	tipTT.Advance(140 * time.Millisecond)
+	if inkInRect(tipTT.Image(), tipRect) != 0 {
+		t.Fatal("PlainTooltip ghost still visible after 130ms exit completed")
+	}
+	if tipTT.FramePending() {
+		t.Fatal("PlainTooltip exit left FramePending() == true")
+	}
+	// System Preferences.ReduceMotion: instant open & close with 0 frames.
+	tipTT.Move(2, 2)
+	tipTT.Advance(250 * time.Millisecond)
+	tipTT.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tipTT.Move(center(tipBtn.Bounds))
+	tipTT.Advance(650 * time.Millisecond)
+	assertReduceMotionZeroFrames(t, tipTT, 200*time.Millisecond)
+	tipTT.Key(0, ui.KeyEscape)
+	assertReduceMotionZeroFrames(t, tipTT, 200*time.Millisecond)
+
+	// 2. RichTooltip: 180ms O enter + 130ms I exit + ReduceMotion zero frames.
+	richTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(320, 220).Background(bg).Children(func() {
+				btn := Button(c.Key("rich-btn"), "Details")
+				btn.Absolute().Left(40).Top(140)
+				RichTooltip(c, btn, RichTooltipOptions{
+					Title: "Rich Title",
+					Body:  "Rich body text",
+					Delay: -1,
+				})
+			})
+		})
+	}, 320, 220)
+	richTT.Advance(100 * time.Millisecond)
+	richBtn := buttonInfo(t, richTT, ui.RoleButton, "Details")
+	richTT.Move(center(richBtn.Bounds))
+	richTT.Advance(220 * time.Millisecond)
+	richRect, ok := richTT.Find("Rich Title")
+	if !ok {
+		t.Fatal("RichTooltip did not open")
+	}
+	if richTT.FramePending() {
+		t.Fatal("RichTooltip enter did not settle")
+	}
+	// Sample inside the tooltip body (excluding the bottom 8 DIP MarginY touching richBtn's top edge).
+	richBody := ui.Rect{X: richRect.X + 4, Y: richRect.Y + 4, W: richRect.W - 8, H: max(richRect.H-14, 4)}
+	richTT.Key(0, ui.KeyEscape)
+	richTT.Advance(40 * time.Millisecond)
+	if inkInRect(richTT.Image(), richBody) == 0 {
+		t.Fatal("RichTooltip vanished instantly instead of playing 130ms I exit")
+	}
+	richTT.Advance(140 * time.Millisecond)
+	if gotInk, pend, hasTxt := inkInRect(richTT.Image(), richBody), richTT.FramePending(), richTT.HasText("Rich Title"); gotInk != 0 || pend || hasTxt {
+		t.Fatalf("RichTooltip did not finish 130ms I exit cleanly: ink=%d pending=%v hasText=%v", gotInk, pend, hasTxt)
+	}
+	// RichTooltip under Preferences.ReduceMotion: zero pending frames on open and close.
+	richTT.Move(2, 2)
+	richTT.Advance(220 * time.Millisecond)
+	richTT.SetPreferences(ui.Preferences{ReduceMotion: true})
+	richTT.Move(center(richBtn.Bounds))
+	assertReduceMotionZeroFrames(t, richTT, 200*time.Millisecond)
+	richTT.Key(0, ui.KeyEscape)
+	assertReduceMotionZeroFrames(t, richTT, 200*time.Millisecond)
+
+	// 3. DropdownMenu: 180ms O enter, 130ms I exit, bottom-edge Flip mirroring, and SplitButton exit.
+	menuOpen := false
+	flipOpen := false
+	splitOpen := false
+	menuTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(360, 260).Background(bg).Children(func() {
+				top := DropdownMenu(c.Key("top-menu"), "Actions", []MenuItem{
+					{Label: "Copy"},
+					{Label: "Paste"},
+				}, MenuOptions{Open: &menuOpen, Label: "Actions menu"})
+				top.Absolute().Left(16).Top(16)
+
+				bottom := DropdownMenu(c.Key("flip-menu"), "Bottom", []MenuItem{
+					{Label: "Item One"},
+					{Label: "Item Two"},
+					{Label: "Item Three"},
+				}, MenuOptions{Open: &flipOpen, Label: "Bottom menu"})
+				bottom.Absolute().Left(16).Top(206)
+
+				grp, _, _, _ := SplitButton(c.Key("split-btn"), "Save", SplitButtonOptions{
+					Open: &splitOpen,
+					Menu: func(panel ui.Element) {
+						panel.Children(func() {
+							ui.Text(c, "Save Copy")
+						})
+					},
+				})
+				grp.Absolute().Left(180).Top(16)
+			})
+		})
+	}, 360, 260)
+	menuTT.Advance(100 * time.Millisecond)
+
+	// Open top menu and settle 180ms O.
+	menuOpen = true
+	menuTT.Frame()
+	menuTT.Advance(220 * time.Millisecond)
+	copyRect, ok := menuTT.Find("Copy")
+	if !ok {
+		t.Fatal("DropdownMenu did not open")
+	}
+	if menuTT.FramePending() {
+		t.Fatal("DropdownMenu enter did not settle")
+	}
+	// Close top menu: must still paint ghost at 40ms, vanish and settle by 160ms.
+	menuOpen = false
+	menuTT.Frame()
+	menuTT.Advance(40 * time.Millisecond)
+	if inkInRect(menuTT.Image(), copyRect) == 0 {
+		t.Fatal("DropdownMenu vanished at 0ms instead of playing 130ms I exit")
+	}
+	menuTT.Advance(140 * time.Millisecond)
+	if inkInRect(menuTT.Image(), copyRect) != 0 || menuTT.FramePending() {
+		t.Fatal("DropdownMenu did not finish 130ms I exit cleanly")
+	}
+
+	// Open bottom-edge menu: panel must flip ABOVE its trigger (Y < trigger Y) and
+	// Flip mirrors Enter Y:-6 to +6 so early top edge starts closer to trigger (larger Y)
+	// and glides upward into its resting Y.
+	scanStripMinY := func(img *image.RGBA, yMin, yMax int) (int, bool) {
+		b := img.Bounds()
+		for y := max(yMin, b.Min.Y); y < min(yMax, b.Max.Y); y++ {
+			for x := 0; x < 180; x++ {
+				px := img.RGBAAt(x, y)
+				if keyframeAbsInt(int(px.R)-int(bg.R)) > 4 ||
+					keyframeAbsInt(int(px.G)-int(bg.G)) > 4 ||
+					keyframeAbsInt(int(px.B)-int(bg.B)) > 4 {
+					return y, true
+				}
+			}
+		}
+		return 0, false
+	}
+	flipOpen = true
+	menuTT.Frame()
+	menuTT.Advance(20 * time.Millisecond)
+	earlyMinY, hasEarly := scanStripMinY(menuTT.Image(), 58, 204)
+	menuTT.Advance(200 * time.Millisecond)
+	finalMinY, hasFinal := scanStripMinY(menuTT.Image(), 58, 204)
+	finalItem, ok := menuTT.Find("Item One")
+	if !ok || finalItem.Y >= 206 {
+		t.Fatalf("bottom-edge DropdownMenu did not flip above trigger: found=%v rect=%+v", ok, finalItem)
+	}
+	if !hasEarly || !hasFinal || earlyMinY <= finalMinY {
+		t.Fatalf("flipped DropdownMenu did not glide upward from anchor: earlyMinY=%d (ok=%v), finalMinY=%d (ok=%v)",
+			earlyMinY, hasEarly, finalMinY, hasFinal)
+	}
+	flipOpen = false
+	menuTT.Frame()
+	menuTT.Advance(180 * time.Millisecond)
+	if menuTT.FramePending() {
+		t.Fatal("flipped DropdownMenu left pending frames after exit")
+	}
+
+	// SplitButton popover: 180ms O enter + 130ms I exit.
+	splitOpen = true
+	menuTT.Frame()
+	menuTT.Advance(300 * time.Millisecond)
+	splitItemRect, ok := menuTT.Find("Save Copy")
+	if !ok {
+		t.Fatal("SplitButton menu did not open")
+	}
+	splitOpen = false
+	menuTT.Frame()
+	menuTT.Advance(40 * time.Millisecond)
+	if inkInRect(menuTT.Image(), splitItemRect) == 0 {
+		t.Fatal("SplitButton menu vanished instantly instead of playing 130ms I exit")
+	}
+	menuTT.Advance(140 * time.Millisecond)
+	if inkInRect(menuTT.Image(), splitItemRect) != 0 {
+		t.Fatal("SplitButton menu ghost still visible after 130ms I exit")
+	}
+	menuTT.Advance(850 * time.Millisecond)
+	if menuTT.FramePending() {
+		t.Fatal("SplitButton left pending frames after chevron and pill morph settled")
+	}
+
+	// 4. ADR-05 single-layer Escape & programmatic modal close clears nested DropdownMenu.
+	dialogOpen := true
+	nestedMenuOpen := false
+	nestTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(460, 320).Background(bg).Children(func() {
+				AlertDialog(c, &dialogOpen, AlertDialogOptions{
+					Headline: "Nested Host",
+					Content: func() ui.Element {
+						return DropdownMenu(c.Key("nested-dd"), "Pick", []MenuItem{
+							{Label: "Alpha"},
+							{Label: "Beta"},
+						}, MenuOptions{Open: &nestedMenuOpen, Label: "Nested menu"})
+					},
+					Dismiss: &DialogAction{Label: "Close"},
+				})
+			})
+		})
+	}, 460, 320)
+	nestTT.Advance(400 * time.Millisecond)
+	nestedMenuOpen = true
+	nestTT.Frame()
+	nestTT.Advance(240 * time.Millisecond)
+	if !nestTT.HasText("Alpha") {
+		t.Fatal("nested DropdownMenu did not open inside AlertDialog")
+	}
+	// First Escape closes ONLY the menu, keeping AlertDialog open.
+	nestTT.Key(0, ui.KeyEscape)
+	nestTT.Advance(220 * time.Millisecond)
+	if nestedMenuOpen {
+		t.Fatal("first Escape did not close nested DropdownMenu")
+	}
+	if !dialogOpen {
+		t.Fatal("first Escape erroneously closed parent AlertDialog along with nested DropdownMenu")
+	}
+	// Programmatic close of AlertDialog clears nested menu on the same frame.
+	nestedMenuOpen = true
+	nestTT.Frame()
+	nestTT.Advance(240 * time.Millisecond)
+	dialogOpen = false
+	nestTT.Frame()
+	if nestedMenuOpen {
+		t.Fatal("closing AlertDialog did not immediately clear nested DropdownMenu open state")
+	}
+	nestTT.Advance(400 * time.Millisecond)
+	if nestTT.FramePending() {
+		t.Fatal("nested modal+menu close left pending frames")
+	}
+}

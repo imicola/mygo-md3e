@@ -52,21 +52,17 @@ func PlainTooltip(c *ui.Context, anchor ui.Element, text string, opts ...PlainTo
 	if desc != "" {
 		anchor.Description(desc)
 	}
-	if strings.TrimSpace(text) == "" {
+	if strings.TrimSpace(text) == "" || inExitingOverlay(c) {
 		return anchor
 	}
 	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		tip.MinHeight(24).Padding(4, 8).MarginY(6).AttachEdgeMargin(8).
+		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).AttachedOrigin().
+			MinHeight(24).Padding(4, 8).MarginY(6).AttachEdgeMargin(8).
 			Radius(4).MaxWidth(240).AlignItems(ui.Center).
-			Background(bg).TextColor(ink)
+			Background(bg).TextColor(ink).
+			Transition(anchoredAboveTransition(anchoredEnterDur, anchoredExitDur, reduce))
 		ApplyElevationShadows(th, tip, tokens.Level1)
-		if !reduce {
-			tip.Transition(ui.ElementTransition{
-				Duration: 90 * time.Millisecond,
-				Enter:    &ui.Motion{Opacity: 0, Scale: 0.94},
-			})
-		}
 		applyTypeStyleWithTheme(th, tip, tokens.LabelMedium)
 		tip.Children(func() {
 			ui.Text(c, text)
@@ -229,6 +225,7 @@ func RichTooltip(c *ui.Context, anchor ui.Element, opts ...RichTooltipOptions) u
 		st.leaveAt = time.Time{}
 		return anchor
 	}
+	registerChildOverlayOpen(c, &st.open)
 
 	// Check focus opening synchronously during build so keyboard Tab brings
 	// the tooltip up immediately on the same frame without waiting a paint pass.
@@ -274,15 +271,11 @@ func RichTooltip(c *ui.Context, anchor ui.Element, opts ...RichTooltipOptions) u
 			})
 		})
 		if panel.Valid() {
+			reduce := th.ReduceMotion || c.Preferences().ReduceMotion
 			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).
 				AttachedOrigin().
-				MarginY(8).AttachEdgeMargin(8)
-			if !(th.ReduceMotion || c.Preferences().ReduceMotion) {
-				panel.Transition(ui.ElementTransition{
-					Duration: 90 * time.Millisecond,
-					Enter:    &ui.Motion{Opacity: 0, Scale: 0.95, Y: 4, Flip: true},
-				})
-			}
+				MarginY(8).AttachEdgeMargin(8).
+				Transition(anchoredAboveTransition(anchoredEnterDur, anchoredExitDur, reduce))
 			st.panelFocused = panel.FocusWithin()
 			panel.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				if !panel.Valid() || !rectIntersects(r, p.Visible()) {
