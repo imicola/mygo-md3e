@@ -3,6 +3,7 @@ package md3e
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/imicola/mygo-md3e/internal/mdicon"
 	"github.com/imicola/mygo-md3e/motion"
 	"github.com/imicola/mygo-md3e/tokens"
 )
@@ -49,24 +50,38 @@ type NavigationRailOptions struct {
 	Label string
 	// Disabled disables every destination.
 	Disabled bool
+	// IconOnlyWidth enables a compact icon-only collapsed rail when > 0
+	// (clamped to 56..64 DIP), hiding short text labels and showing an
+	// automatic PlainTooltip on collapsed destinations. Zero keeps the 80 DIP
+	// collapsed rail with short labels below icons.
+	IconOnlyWidth float32
+	// Footer builds an optional bottom-pinned slot below the destinations.
+	Footer func()
+	// ShowToggle renders an accessible collapse/expand toggle button at the top
+	// of the rail that updates Expanded (or local state when Expanded is nil).
+	ShowToggle bool
 }
 
 // NavigationRail metrics in DIP.
 const (
-	navRailCollapsedWidth = 80
-	navRailExpandedWidth  = 256
-	navRailItemHeight     = 56
-	navRailIndicatorHigh  = 32
-	navRailIconSize       = 24
-	navRailPaddingX       = 12
-	navRailAccentBarWidth = 3
-	navRailAccentBarInset = 4
-	// navRailCollapsedItemW is a destination's width in the collapsed rail.
+	navRailCollapsedWidth   = 80
+	navRailIconOnlyMinWidth = 56
+	navRailIconOnlyMaxWidth = 64
+	navRailIconOnlyPadX     = 8
+	navRailIconOnlyItemH    = 44
+	navRailExpandedWidth    = 256
+	navRailItemHeight       = 56
+	navRailIndicatorHigh    = 32
+	navRailIconSize         = 24
+	navRailPaddingX         = 12
+	navRailAccentBarWidth   = 3
+	navRailAccentBarInset   = 4
+	// navRailCollapsedItemW is a destination's width in the collapsed 80 DIP rail.
 	navRailCollapsedItemW = navRailCollapsedWidth - 2*navRailPaddingX
-	// navRailIconTop is the icon's leading slot offset in the collapsed rail;
+	// navRailIconTop is the icon's leading slot offset in the collapsed 80 DIP rail;
 	// the expanded pill centers it.
 	navRailIconTop = 4
-	// navRailLabelTop is the short label's top in the collapsed rail.
+	// navRailLabelTop is the short label's top in the collapsed 80 DIP rail.
 	navRailLabelTop = 38
 )
 
@@ -74,6 +89,8 @@ type (
 	navRailScrollKey   struct{}
 	navRailListKey     struct{}
 	navRailIndStateKey struct{}
+	navRailToggleKey   struct{}
+	navRailFooterKey   struct{}
 	navRailItemKey     struct{ i int }
 )
 
@@ -153,22 +170,45 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 	// switching layouts on the boolean.
 	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
 	rtl := c.Direction() == ui.RightToLeft
-	expandedW := resolveNavRailExpandedWidth(o.ExpandedWidth, th.Density)
+	iconOnly := isPositiveFiniteF32(o.IconOnlyWidth)
+	collapsedW := float32(navRailCollapsedWidth)
+	padX := float32(navRailPaddingX)
+	collapsedItemW := float32(navRailCollapsedItemW)
+	collapsedPillH := float32(navRailIndicatorHigh)
+	collapsedIconTop := float32(navRailIconTop)
+	baseItemH := float32(navRailItemHeight)
+	if iconOnly {
+		collapsedW = clampF32(o.IconOnlyWidth, navRailIconOnlyMinWidth, navRailIconOnlyMaxWidth)
+		padX = navRailIconOnlyPadX
+		collapsedItemW = collapsedW - 2*padX
+		collapsedPillH = 36
+		baseItemH = navRailIconOnlyItemH
+		collapsedIconTop = (baseItemH - float32(navRailIndicatorHigh)) * 0.5
+	}
+	expandedW := resolveNavRailExpandedWidthFor(o.ExpandedWidth, th.Density, collapsedW)
 	availW, _ := c.Size()
 	maxRailW := expandedW
 	if availW > 0 {
-		maxRailW = min(maxRailW, max(availW, float32(navRailCollapsedWidth)))
+		maxRailW = min(maxRailW, max(availW, collapsedW))
 	}
 	expand := animateValue(root, animChan0, expandTarget, th.Animation(motion.DefaultSpatial), reduce)
-	rawW := navRailCollapsedWidth + (maxRailW-navRailCollapsedWidth)*expand
+	rawW := collapsedW + (maxRailW-collapsedW)*expand
 	upperBound := maxRailW * 1.02
 	if availW > 0 {
 		upperBound = min(upperBound, availW)
 	}
-	railW := clampF32(rawW, navRailCollapsedWidth, max(upperBound, navRailCollapsedWidth))
+	railW := clampF32(rawW, collapsedW, max(upperBound, collapsedW))
 	root.Width(railW)
-	itemW := max(0, railW-2*navRailPaddingX)
+	itemW := max(0, railW-2*padX)
+	itemH := baseItemH + (float32(navRailItemHeight)-baseItemH)*clampF32(expand, 0, 1)
 	itemGap := navRailItemGap(th.Density)
+	cfg := navRailLayoutCfg{
+		iconOnly:         iconOnly,
+		collapsedItemW:   collapsedItemW,
+		collapsedPillH:   collapsedPillH,
+		collapsedIconTop: collapsedIconTop,
+		itemH:            itemH,
+	}
 
 	var listCol ui.Element
 	var stackItemEls [12]ui.Element
@@ -180,6 +220,9 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 	}
 
 	root.Children(func() {
+		if o.ShowToggle {
+			navRailToggleButton(c, th, cs, expanded, padX, collapsedItemW, o.Disabled || root.IsDisabled())
+		}
 		if o.Header != nil {
 			ui.Box(c).FillWidth().Padding(12).Children(func() {
 				o.Header()
@@ -190,14 +233,22 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 		// scroll takes the list's own height and Align still places it.
 		ui.Column(c).Grow(1).FillWidth().Justify(o.Align).Children(func() {
 			ui.Scroll(c.Key(navRailScrollKey{})).FillWidth().Children(func() {
-				listCol = ui.Column(c.Key(navRailListKey{})).FillWidth().PaddingX(navRailPaddingX).Gap(itemGap)
+				listCol = ui.Column(c.Key(navRailListKey{})).FillWidth().PaddingX(padX).Gap(itemGap)
 				listCol.Children(func() {
 					for i := range destinations {
-						itemEls[i] = navRailDestination(c, th, cs, &destinations[i], i, o, expand, itemW)
+						itemEls[i] = navRailDestination(c, th, cs, &destinations[i], i, o, expand, itemW, cfg)
 					}
 				})
 			})
 		})
+		if o.Footer != nil {
+			ui.Column(c.Key(navRailFooterKey{})).
+				FillWidth().
+				Shrink(0).
+				PaddingX(padX).
+				PaddingY(10).
+				Children(o.Footer)
+		}
 	})
 
 	if !listCol.Valid() {
@@ -218,8 +269,8 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 		selEl := itemEls[selIdx]
 		listBox := listCol.LayoutBounds()
 		itemBox := selEl.LayoutBounds()
-		targetY := float32(selIdx) * (navRailItemHeight + itemGap)
-		targetH := float32(navRailItemHeight)
+		targetY := float32(selIdx) * (itemH + itemGap)
+		targetH := itemH
 		if listBox.H > 0 && itemBox.H > 0 {
 			targetY = itemBox.Y - listBox.Y
 			targetH = itemBox.H
@@ -300,15 +351,15 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 			ind.paintedListValid = true
 		}
 		cell := ui.Rect{
-			X: r.X + navRailPaddingX,
+			X: r.X + padX,
 			Y: r.Y + indY,
-			W: max(0, r.W-2*navRailPaddingX),
+			W: max(0, r.W-2*padX),
 			H: indH,
 		}
 		if cell.W <= 0 || cell.H <= 0 {
 			return
 		}
-		box, radius := navRailPillRect(cell, expandT, 0, rtl)
+		box, radius := navRailPillRect(cell, expandT, 0, rtl, cfg)
 		if box.W > 0 && box.H > 0 {
 			p.FillRadii(box, [4]float32{radius, radius, radius, radius}, pillColor)
 			if showBar && barColor.A > 0 {
@@ -327,16 +378,62 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 	return root, railW
 }
 
+type navRailLayoutCfg struct {
+	iconOnly         bool
+	collapsedItemW   float32
+	collapsedPillH   float32
+	collapsedIconTop float32
+	itemH            float32
+}
+
+func navRailToggleButton(c *ui.Context, th *Theme, cs tokens.ColorScheme, expanded *bool, padX, collapsedItemW float32, disabled bool) {
+	isExpanded := expanded != nil && *expanded
+	label := "Expand navigation"
+	if isExpanded {
+		label = "Collapse navigation"
+	}
+	ink := cs.OnSurfaceVariant
+	if disabled {
+		ink = cs.OnSurface.Alpha(float32(tokens.DisabledContentOpacity))
+	}
+	btnW := min(collapsedItemW, float32(40))
+	ui.Row(c).FillWidth().Shrink(0).Padding(10, padX, 4, padX).Children(func() {
+		btn := ui.ButtonBase(c.Key(navRailToggleKey{})).
+			DimDisabled(false).
+			FocusRing(false).
+			Size(btnW, 36).
+			Radius(10).
+			AlignItems(ui.Center).
+			Justify(ui.Center).
+			Label(label).
+			Expanded(isExpanded).
+			Disabled(disabled)
+		attachRippleWithContext(c, th, btn, StateLayerOptions{
+			Color:    ink,
+			Radius:   10,
+			Disabled: disabled,
+		})
+		btn.Children(func() {
+			drawIconBox(c, mdicon.Sidebar.Draw, 20, ink)
+		})
+		PlainTooltip(c, btn, label)
+		if btn.Clicked() && !disabled && expanded != nil {
+			*expanded = !*expanded
+			c.Invalidate()
+		}
+	})
+}
+
 // navRailDestination builds one destination of a NavigationRail. expand is the
 // spring's 0 (collapsed) to 1 (expanded) progress, shared by every destination
 // and the rail's width.
-func navRailDestination(c *ui.Context, th *Theme, cs tokens.ColorScheme, dest *NavigationDestination, i int, o NavigationRailOptions, expand, itemW float32) ui.Element {
+func navRailDestination(c *ui.Context, th *Theme, cs tokens.ColorScheme, dest *NavigationDestination, i int, o NavigationRailOptions, expand, itemW float32, cfg navRailLayoutCfg) ui.Element {
 	c.Key(navRailItemKey{i: i})
 	el := ui.ButtonBase(c).
 		DimDisabled(false).
 		FocusRing(false).
 		FillWidth().
-		Height(navRailItemHeight).
+		Height(cfg.itemH).
 		Label(dest.Label).
 		Role(ui.RoleTab)
 	disabled := o.Disabled || dest.Disabled || el.IsDisabled()
@@ -361,40 +458,50 @@ func navRailDestination(c *ui.Context, th *Theme, cs tokens.ColorScheme, dest *N
 	shortAlpha := clampF32(1-(t-0.12)/0.56, 0, 1)
 	longAlpha := clampF32((t-0.30)/0.55, 0, 1)
 	rtl := c.Direction() == ui.RightToLeft
-	el.Row().AlignItems(ui.Center).Radius(navRailItemHeight / 2)
+	el.Row().AlignItems(ui.Center).Radius(cfg.itemH / 2)
 
 	el.Children(func() {
-		// The icon rides a fixed 56 DIP leading slot, so its horizontal center
-		// stays put while the item grows; it only glides down to the middle of
-		// the expanded pill.
-		iconTop := navRailIconTop + (float32(navRailItemHeight-navRailIndicatorHigh)/2-navRailIconTop)*t
-		ui.Box(c).Size(navRailCollapsedItemW, navRailIndicatorHigh).Center().
+		// The icon rides a fixed leading slot, so its horizontal center stays put
+		// while the item grows; it glides to the middle of the expanded pill.
+		iconTop := cfg.collapsedIconTop + (float32(navRailItemHeight-navRailIndicatorHigh)/2-cfg.collapsedIconTop)*t
+		ui.Box(c).Size(cfg.collapsedItemW, navRailIndicatorHigh).Center().
 			Attach(ui.AnchorTopStart, ui.AnchorTopStart).Start(0).Top(iconTop).
 			Children(func() {
 				badgedIcon(c, dest, navRailIconSize, iconInk)
 			})
-		// Keep the short label centered directly inside the 56 DIP leading
-		// slot so it stays beneath the icon as the item grows.
-		shortWrap := ui.Row(c).Width(navRailCollapsedItemW).Justify(ui.Center).
-			Attach(ui.AnchorTopStart, ui.AnchorTopStart).Start(0).Top(navRailLabelTop).
-			Clip().Opacity(shortAlpha)
-		shortWrap.Children(func() {
-			short := ui.Text(c, dest.Label).SingleLine().MaxWidthPercent(100)
-			applyTypeStyleWithTheme(th, short, tokens.LabelSmall, selected && !disabled)
-			short.TextColor(shortInk)
-		})
-		// Constrain the expanded label within [Start(52), itemW-12] so long
-		// titles ellipsize cleanly inside their cell.
-		longW := max(0, itemW-52-12)
-		longWrap := ui.Row(c).Width(longW).Clip().
-			Attach(ui.AnchorStart, ui.AnchorStart).Start(52).
-			Opacity(longAlpha)
-		longWrap.Children(func() {
-			long := ui.Text(c, dest.Label).SingleLine().MaxWidthPercent(100)
-			applyTypeStyleWithTheme(th, long, tokens.LabelLarge, selected && !disabled)
-			long.TextColor(longInk)
-		})
+		if !cfg.iconOnly && shortAlpha > 0.001 {
+			// Keep the short label centered directly inside the 56 DIP leading
+			// slot so it stays beneath the icon as the item grows.
+			shortWrap := ui.Row(c).Width(cfg.collapsedItemW).Justify(ui.Center).
+				Attach(ui.AnchorTopStart, ui.AnchorTopStart).Start(0).Top(navRailLabelTop).
+				Clip().Opacity(shortAlpha)
+			shortWrap.Children(func() {
+				short := ui.Text(c, dest.Label).SingleLine().MaxWidthPercent(100)
+				applyTypeStyleWithTheme(th, short, tokens.LabelSmall, selected && !disabled)
+				short.TextColor(shortInk)
+			})
+		}
+		if longAlpha > 0.001 {
+			longStart := float32(52)
+			if cfg.iconOnly {
+				longStart = cfg.collapsedItemW + 4
+			}
+			// Constrain the expanded label within [Start(longStart), itemW-12] so long
+			// titles ellipsize cleanly inside their cell.
+			longW := max(0, itemW-longStart-12)
+			longWrap := ui.Row(c).Width(longW).Clip().
+				Attach(ui.AnchorStart, ui.AnchorStart).Start(longStart).
+				Opacity(longAlpha)
+			longWrap.Children(func() {
+				long := ui.Text(c, dest.Label).SingleLine().MaxWidthPercent(100)
+				applyTypeStyleWithTheme(th, long, tokens.LabelLarge, selected && !disabled)
+				long.TextColor(longInk)
+			})
+		}
 	})
+	if cfg.iconOnly && t < 0.5 && dest.Label != "" {
+		PlainTooltip(c, el, dest.Label)
+	}
 	if el.Clicked() && !disabled {
 		if o.Selected != nil {
 			*o.Selected = i
@@ -409,7 +516,7 @@ func navRailDestination(c *ui.Context, th *Theme, cs tokens.ColorScheme, dest *N
 		Color:    iconInk,
 		Disabled: disabled,
 		Clip: func(r ui.Rect) (ui.Rect, [4]float32) {
-			box, radius := navRailPillRect(r, t, 0, rtl)
+			box, radius := navRailPillRect(r, t, 0, rtl, cfg)
 			return box, [4]float32{radius, radius, radius, radius}
 		},
 	})
@@ -418,11 +525,11 @@ func navRailDestination(c *ui.Context, th *Theme, cs tokens.ColorScheme, dest *N
 
 // navRailPillRect returns the destination's pill within its full-cell box at
 // expand progress t, growing elastically with a selected indicator above zero.
-func navRailPillRect(r ui.Rect, t, indicator float32, rtl bool) (ui.Rect, float32) {
-	baseW := min(r.W, float32(navRailCollapsedItemW))
+func navRailPillRect(r ui.Rect, t, indicator float32, rtl bool, cfg navRailLayoutCfg) (ui.Rect, float32) {
+	baseW := min(r.W, cfg.collapsedItemW)
 	slotW := min(r.W, baseW+(r.W-baseW)*t)
 	w := slotW
-	h := float32(navRailIndicatorHigh) + float32(navRailItemHeight-navRailIndicatorHigh)*t
+	h := cfg.collapsedPillH + (float32(navRailItemHeight)-cfg.collapsedPillH)*t
 	if indicator > 0 {
 		grow := 0.9 + 0.1*min(indicator, 1.1)
 		w, h = w*grow, h*grow
@@ -431,16 +538,20 @@ func navRailPillRect(r ui.Rect, t, indicator float32, rtl bool) (ui.Rect, float3
 	if rtl {
 		x = r.X + r.W - slotW + (slotW-w)/2
 	}
-	y := navRailIconTop*(1-t) + (r.H-h)/2*t
+	collapsedY := (r.H - cfg.collapsedPillH) * 0.5
+	if !cfg.iconOnly {
+		collapsedY = cfg.collapsedIconTop
+	}
+	y := collapsedY*(1-t) + (r.H-h)/2*t
 	return ui.Rect{X: x, Y: r.Y + y, W: w, H: h}, h / 2
 }
 
-func resolveNavRailExpandedWidth(w float32, d tokens.Density) float32 {
+func resolveNavRailExpandedWidthFor(w float32, d tokens.Density, minW float32) float32 {
 	if !isPositiveFiniteF32(w) {
-		return float32(d.NavRailExpandedWidth())
+		w = float32(d.NavRailExpandedWidth())
 	}
-	if w < navRailCollapsedWidth {
-		return navRailCollapsedWidth
+	if w < minW {
+		return minW
 	}
 	return w
 }

@@ -71,6 +71,8 @@ func TestBuiltinIconsRenderBoundsAndCentering(t *testing.T) {
 		{"Star", Star},
 		{"Refresh", Refresh},
 		{"Photo", Photo},
+		{"Pin", Pin},
+		{"Sidebar", Sidebar},
 	}
 
 	bg := ui.RGB(255, 255, 255)
