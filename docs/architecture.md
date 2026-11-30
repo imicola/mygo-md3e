@@ -68,7 +68,12 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── radio.go                # M5: Radio & RadioGroup
 ├── slider.go               # M5: Slider & RangeSlider（停靠点、水滴气泡、Centered/Discrete）
 ├── chip.go                 # M5: Assist / Filter / Input / Suggestion Chip
-├── textfield.go            # M5: TextField & TextArea（Filled / Outlined + 浮动标签）
+├── textfield.go            # M5/M20: TextField & TextArea（Filled / Outlined、浮动标签与 FormField 错误/只读收敛）
+├── search.go               # M20.1: SearchField & SearchBar（共用编辑/清除/两段 Escape 与 L2 建议气泡）
+├── select.go               # M20.2a: Select[T comparable]（SelectBase/Open、分组标题、禁用跳过与焦点限定 Unicode type-ahead）
+├── combobox.go             # M20.2b: Combobox（草稿隔离与失焦回滚）、Autocomplete（自由提交）与 TokenField（Query/切片快照）
+├── disclosure.go           # M20.3a: Collapsible & Accordion（SingleOpen、焦点撤离、AccessHidden 与主题级静态 ReduceMotion 分支）
+├── form.go                 # M20.3b: Form（>=600/<600 同键响应式重构与 Dirty 事务条）、FormField & SettingsGroup
 ├── loading.go              # M6: LoadingIndicator（连续多边形 Morph 加载器）
 ├── progress.go             # M6: Linear/Circular & LinearWavy/CircularWavy ProgressIndicator
 ├── badge.go                # M6: Badge & BadgedBox
@@ -157,6 +162,12 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── router_test.go          # M19.2: RouterView、HistoryButtons 与 Link 回归测试
 ├── tabstrip_test.go        # M19.3: TabStrip（分区/中键/快照关闭/拖拽/越窗）与 A→B→A 多文档集成验收测试
 ├── m19_visual_board_test.go # M19: 桌面骨架亮/暗/高对比三档宽度无头视觉画板导出（受环境变量门控）
+├── search_test.go          # M20.1: SearchField / SearchBar 建议排序、两段 Escape、占位重置与 L2 关键帧回归测试
+├── select_test.go          # M20.2a: Select[T] 双 Open 模式、分组索引、禁用跳过、Unicode type-ahead 与模态收起测试
+├── combobox_test.go        # M20.2b: Combobox/Autocomplete/TokenField 草稿隔离、IME Compose、粘贴/Emoji 与快照测试
+├── disclosure_test.go      # M20.3a: Collapsible/Accordion SingleOpen、焦点撤离、AccessHidden、ReduceMotion 零帧与 RTL 测试
+├── form_test.go            # M20.3b: 9 类控件 FormField 继承/错误清零/ReadOnly 恢复、800->420->800 单编辑器留存与事务条测试
+├── m20_visual_board_test.go # M20: 核心表单与高频输入亮/暗/高对比 × 桌面/窄屏视觉画板导出（受环境变量门控）
 ├── golden_test.go          # 纯几何 Golden 视觉基线测试（testdata/）
 └── examples/
     ├── m2-demo/            # M2: 独立可运行的令牌/动效/形状预览模块

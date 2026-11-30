@@ -141,6 +141,11 @@ func main() {
 ├── ripple.go          # AttachStateLayer / AttachRipple（DrawOver 态层与指针起点涟漪）
 ├── button.go …        # 操作与栏：Button、IconButton、ButtonGroup、SplitButton、FAB、FABMenu、FloatingToolbar、AppBar
 ├── switch.go …        # 选择与输入：Switch、Checkbox、Radio、Slider、RangeSlider、Chips、TextField、TextArea
+├── search.go          # SearchField 与 SearchBar（共享编辑/清除/两段式 Escape 与 L2 排序建议）
+├── select.go          # Select[T comparable]（泛型选择器、分组非索引标题、禁用跳过与 Unicode 首字母定位）
+├── combobox.go        # Combobox（草稿隔离与失焦回滚）、Autocomplete（自由提交）与 TokenField（Query/切片快照）
+├── disclosure.go      # Collapsible 与 Accordion（SingleOpen、焦点撤离、AccessHidden 与主题级静态 ReduceMotion 分支）
+├── form.go            # Form（>=600/<600 响应式同键切换与 Dirty 事务栏）、FormField 与 SettingsGroup
 ├── loading.go …       # 指示器与反馈：LoadingIndicator、Linear/Circular/Wavy 进度条、Badge、Tooltip、Snackbar
 ├── card.go …          # 容器、导航与浮层：Card、Divider、List、NavBar/Rail/Drawer、Tabs、Carousel、Dialog、Sheet、Menu
 ├── datepicker.go      # DatePicker（Docked / Modal）与 DateRangePicker
@@ -227,7 +232,9 @@ func main() {
 | Radio / RadioGroup | `Radio`、`RadioGroup` |
 | Slider / RangeSlider（步进、停靠点、Centered、水滴指示气泡） | `Slider`、`RangeSlider` |
 | Chips | `AssistChip`、`SuggestionChip`、`FilterChip`、`InputChip`、`ChipGroup` |
-| TextField / TextArea（Filled / Outlined） | `TextField`、`TextArea` |
+| 文本框与搜索输入 | `TextField`、`TextArea`、`SearchField`、`SearchBar` |
+| 选择、组合框、补全与标签输入 | `Select`、`Combobox`、`Autocomplete`、`TokenField` |
+| 折叠面板与响应式表单 | `Collapsible`、`Accordion`、`Form`、`FormField`、`SettingsGroup` |
 
 ### 指示器与反馈
 

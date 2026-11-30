@@ -140,19 +140,19 @@ flowchart LR
 
 ---
 
-#### M20 — 核心表单与上游高频输入控件对齐
+#### M20 — 核心表单与上游高频输入控件对齐（已完成）
 > **目标**：按严格文本所有权与事务草稿语义，对齐上游 `mygo/ui` 搜索、选择、补全、折叠与表单体系。
 
-- [ ] **M20.1 `SearchField` & `SearchBar`**（共用编辑与清除语义，导航外观沿用 `SearchAppBar`）
+- [x] **M20.1 `SearchField` & `SearchBar`**（共用编辑与清除语义，导航外观沿用 `SearchAppBar`，提交 `47627e1`）
   - MD3 胶囊搜索栏：有建议时首次 Escape 收建议、二次清空；每帧全量写入占位符防残留；`OnSubmit` 与候选确认互斥派发。
-- [ ] **M20.2 严格分离的选择与补全族**
-  - `Select[T comparable]`（基于 `SelectBaseOpen`，分组标题不占索引、首字母循环高亮、`Enter` 提交、禁用跳过）；
-  - `Combobox`（严格受限选择：草稿 query 与已提交 `*string` 严格分离，失焦回滚至合法值）；
-  - `Autocomplete`（自由文本输入 + 实时过滤建议）；
-  - `TokenField`（基于 `ui.TokenField`：独立快照回调、可选 `Query` 绑定、回车/逗号生成 Chip、空查询 Backspace 删除与去重）。
-- [ ] **M20.3 折叠面板与结构化表单**
-  - `Collapsible` & `Accordion`（直接复用 `CollapsibleBase`/`AccordionBase` 单一 200ms `Progress()` 通道与键盘导航，`SingleOpen` 仅在真实打开边沿互斥关闭，严禁叠加第二弹簧）；
-  - `Form` / `FormField` / `SettingsGroup`（对齐 `ui.Form`/`Field`/`Fieldset`，A11y 错误关系动态清理，支持 `Dirty`/`CanSubmit`/`OnSubmit`/`OnDiscard` 事务提交条）。
+- [x] **M20.2 严格分离的选择与补全族**（提交 `032f4b4` & `5195ae5`）
+  - `Select[T comparable]`（基于 `SelectBase` / `SelectBaseOpen`，分组标题不占索引、焦点限定 Unicode 首字母循环高亮、`Enter`/`Space` 提交、禁用跳过、L2 弹窗）；
+  - `Combobox`（严格受限选择：草稿 `query` 与已提交 `*string` 严格分离，0 匹配显示“No matches”并保留单条读屏播报，失焦回滚至合法值）；
+  - `Autocomplete`（基于 `TextInputBase` + `PopoverBase`：自由文本回车保留/提交、与 `Down/Up`+`Enter` 选词明确解耦、IME 组合键透传）；
+  - `TokenField`（基于 `ui.TokenField`：清零内建描边并重绘 MD3E 底框、`slices.Clone` 独立切片快照回调仅在 `*values` 变化时触发、可选 `Query` 绑定、回车/逗号生成 Chip、空查询 Backspace 删除与去重）。
+- [x] **M20.3 折叠面板与结构化表单**（提交 `a155f84` & `167e443`）
+  - `Collapsible` & `Accordion`（默认复用 `CollapsibleBase`/`AccordionBase` 单一 200ms `Progress()` 通道与键盘导航，主题级 `ReduceMotion` 自动切换静态 `RoleDisclosure` 零挂起帧分支；折叠焦点安全撤离、关闭期间 `AccessHidden(true)`/`IgnoreInput(true)`、`SingleOpen` 打开边沿排他与多 `true` 首项钳位、RTL 箭头镜像）；
+  - `Form` / `FormField` / `SettingsGroup`（`>=600` DIP 使用 `ui.Form` 跨组右对齐标签列，`<600` DIP 同键切换单列堆叠并保持单编辑器聚焦与 IME/选区不丢失；`inFormFieldScope` 接入 `textfield.go`/`search.go`/`select.go`/`combobox.go`，A11y `Invalid`/描述/错误清除与 `ReadOnly`→可写恢复完整验证；支持 `Dirty`/`CanSubmit`/`OnSubmit`/`OnDiscard` 事务提交条）。
 
 ---
 

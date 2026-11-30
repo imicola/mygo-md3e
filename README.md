@@ -141,6 +141,11 @@ Key conventions:
 ├── ripple.go          # AttachStateLayer, AttachRipple (DrawOver state tracking + pointer-origin ripples)
 ├── button.go …        # Actions & bars: Button, IconButton, ButtonGroup, SplitButton, FAB, FABMenu, FloatingToolbar, AppBar
 ├── switch.go …        # Selection & inputs: Switch, Checkbox, Radio, Slider, RangeSlider, Chips, TextField, TextArea
+├── search.go          # SearchField & SearchBar (shared editing, two-stage Escape, clear & ranked L2 suggestions)
+├── select.go          # Select[T comparable] (generic dropdown, non-indexed groups, disabled skip, Unicode type-ahead)
+├── combobox.go        # Combobox (strict draft isolation/blur rollback), Autocomplete & TokenField (Query/snapshot OnChanged)
+├── disclosure.go      # Collapsible & Accordion (SingleOpen, focus evacuation, AccessHidden & theme ReduceMotion fallback)
+├── form.go            # Form (>=600/<600 responsive layout & Dirty bar), FormField & SettingsGroup
 ├── loading.go …       # Feedback & progress: LoadingIndicator, Linear/Circular/Wavy Progress, Badge, Tooltip, Snackbar
 ├── card.go …          # Containers, navigation & overlays: Card, Divider, List, NavBar/Rail/Drawer, Tabs, Carousel, Dialog, Sheet, Menu
 ├── datepicker.go      # DatePicker (Docked / Modal) & DateRangePicker
@@ -227,7 +232,9 @@ Dependencies are strictly acyclic: `tokens` -> `motion` -> `shape` -> root `md3e
 | Radio & RadioGroup | `Radio`, `RadioGroup` |
 | Slider & RangeSlider (steps, stops, centered, teardrop indicator) | `Slider`, `RangeSlider` |
 | Chips | `AssistChip`, `SuggestionChip`, `FilterChip`, `InputChip`, `ChipGroup` |
-| TextField & TextArea (Filled / Outlined) | `TextField`, `TextArea` |
+| TextField, TextArea & Search Inputs | `TextField`, `TextArea`, `SearchField`, `SearchBar` |
+| Select, Combobox, Autocomplete & Tokens | `Select`, `Combobox`, `Autocomplete`, `TokenField` |
+| Disclosures & Responsive Forms | `Collapsible`, `Accordion`, `Form`, `FormField`, `SettingsGroup` |
 
 ### Progress & Feedback
 

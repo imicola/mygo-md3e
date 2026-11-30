@@ -673,7 +673,7 @@ func TokenField(c *ui.Context, values *[]string, suggestions []string, opts ...T
 		MinHeight(dm.height).
 		PaddingStart(dm.pad).
 		PaddingEnd(dm.pad).
-		PaddingY(6).
+		PaddingY(4).
 		Radius(textFieldRadius, textFieldRadius, 0, 0)
 
 	if o.Label != "" {
