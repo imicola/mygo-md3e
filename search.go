@@ -283,10 +283,16 @@ func buildSearchInput(c *ui.Context, query *string, o SearchOptions, kind search
 	st.hasSuggestions = len(o.Suggestions) > 0
 	st.suggestions = append(st.suggestions[:0], o.Suggestions...)
 
+	inField, fieldErr := inFormFieldScope(c)
 	hoverSt := localHaloFade(bar, animChan1)
 	thReduce := th.ReduceMotion
 	hcW, hcCol := highContrastBorder(th)
 	focusCol := cs.Primary
+	caretCol := cs.Primary
+	if fieldErr && !disabled {
+		focusCol = cs.Error
+		caretCol = cs.Error
+	}
 
 	bar.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if !isPositiveFiniteF32(r.W) || !isPositiveFiniteF32(r.H) {
@@ -294,7 +300,9 @@ func buildSearchInput(c *ui.Context, query *string, o SearchOptions, kind search
 		}
 		curRad := r.H * 0.5
 		if !bar.Valid() {
-			if !disabled && hcW > 0 && hcCol.A > 0 {
+			if fieldErr && !disabled {
+				p.Stroke(r, cs.Error, curRad, max(hcW, 1.25))
+			} else if !disabled && hcW > 0 && hcCol.A > 0 {
 				p.Stroke(r, hcCol, curRad, hcW)
 			}
 			return
@@ -314,6 +322,8 @@ func buildSearchInput(c *ui.Context, query *string, o SearchOptions, kind search
 		}
 		if focused && focusCol.A > 0 {
 			p.Stroke(r, focusCol, curRad, 1.75)
+		} else if fieldErr && !disabled {
+			p.Stroke(r, cs.Error, curRad, max(hcW, 1.25))
 		} else if !disabled && hcW > 0 && hcCol.A > 0 {
 			p.Stroke(r, hcCol, curRad, hcW)
 		}
@@ -342,12 +352,16 @@ func buildSearchInput(c *ui.Context, query *string, o SearchOptions, kind search
 			FocusRing(false).
 			Grow(1).
 			MinWidth(0).
-			Label(fieldLabel).
 			Placeholder(placeholder).
 			PlaceholderColor(placeholderInk).
 			TextColor(ink).
-			CaretColor(cs.Primary).
+			CaretColor(caretCol).
 			Disabled(disabled)
+		if o.Label != "" {
+			input.Label(o.Label)
+		} else if !inField {
+			input.Label(fieldLabel)
+		}
 		applyTypeStyleWithTheme(th, input, m.typeRole, false)
 		if st.hasSuggestions {
 			input.Role(ui.RoleComboBox).AutoComplete(ui.AutoCompleteList)

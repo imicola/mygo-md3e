@@ -226,13 +226,22 @@ func Select[T comparable](c *ui.Context, value *T, choices []SelectChoice[T], op
 			bg = cs.OnSurface.Alpha(float32(tokens.DisabledContainerOpacity))
 		}
 	}
+	_, fieldErr := inFormFieldScope(c)
+	isErr := fieldErr && !disabled
+
 	labelInk := subInk
 	if active && !disabled {
 		labelInk = cs.Primary
 	}
+	if isErr {
+		labelInk = cs.Error
+	}
 	restBorderInk := cs.Outline
 	if hcW, hcCol := highContrastBorder(th); hcW > 0 && hcCol.A > 0 {
 		restBorderInk = hcCol
+	}
+	if isErr {
+		restBorderInk = cs.Error
 	}
 	if disabled {
 		restBorderInk = cs.OnSurface.Alpha(float32(tokens.DisabledContainerOpacity))
@@ -242,6 +251,9 @@ func Select[T comparable](c *ui.Context, value *T, choices []SelectChoice[T], op
 	thReduce := th.ReduceMotion
 	hcW, _ := highContrastBorder(th)
 	primaryInk := cs.Primary
+	if isErr {
+		primaryInk = cs.Error
+	}
 
 	trigger.Draw(func(p *ui.Painter, r ui.Rect) {
 		if !isPositiveFiniteF32(r.W) || !isPositiveFiniteF32(r.H) {
@@ -288,7 +300,9 @@ func Select[T comparable](c *ui.Context, value *T, choices []SelectChoice[T], op
 				p.Stroke(r, restBorderInk, 0, hcW)
 			}
 			indCol := cs.OnSurfaceVariant
-			if hoverT > 0.001 && !disabled {
+			if isErr {
+				indCol = cs.Error
+			} else if hoverT > 0.001 && !disabled {
 				indCol = indCol.MixOklab(cs.OnSurface, hoverT)
 			}
 			if disabled {

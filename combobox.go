@@ -124,7 +124,7 @@ func Combobox(c *ui.Context, selected *string, choices []string, opts ...Complet
 		st.lastSelected = *selected
 	}
 
-	inField, fieldErr := false, false
+	inField, fieldErr := inFormFieldScope(c)
 	disabled := o.Disabled
 
 	var (
@@ -375,7 +375,7 @@ func Autocomplete(c *ui.Context, value *string, suggestions []string, opts ...Co
 		st.lastNotified = *value
 	}
 
-	inField, fieldErr := false, false
+	inField, fieldErr := inFormFieldScope(c)
 	disabled := o.Disabled
 
 	var (
@@ -659,7 +659,7 @@ func TokenField(c *ui.Context, values *[]string, suggestions []string, opts ...T
 	th := CurrentTheme(c)
 	cs := th.Colors
 	dm := textFieldMetricsForDensity(th.Density)
-	inField, fieldErr := false, false
+	inField, fieldErr := inFormFieldScope(c)
 	disabled := o.Disabled
 
 	// Consume caller's c.Key directly on ui.TokenField, clearing upstream

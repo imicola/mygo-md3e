@@ -193,6 +193,8 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 	}
 	spatial := th.Animation(motion.FastSpatial)
 	effects := th.Animation(motion.FastEffects)
+	inField, fieldErr := inFormFieldScope(c)
+	effErr := o.Error || fieldErr
 
 	outer.Children(func() {
 		field = ui.Row(c).
@@ -222,7 +224,7 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 		showAffix := (o.Prefix != "" || o.Suffix != "") && (*value != "" || field.FocusWithin())
 		caretInk := cs.Primary
 		trailingInk := variationInk
-		if o.Error && !disabled {
+		if effErr && !disabled {
 			caretInk = cs.Error
 			trailingInk = cs.Error
 		}
@@ -251,20 +253,18 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 			if o.MaxLength > 0 {
 				input.MaxLength(o.MaxLength)
 			}
-			if o.ReadOnly {
-				input.ReadOnly(true)
-			}
+			input.ReadOnly(o.ReadOnly)
 			if o.Password && !multiline {
 				input.Password()
 			}
 			name := o.Label
-			if name == "" {
+			if name == "" && !inField {
 				name = o.Placeholder
 			}
 			if name != "" {
 				input.Label(name)
 			}
-			if o.Error {
+			if effErr {
 				// aria-invalid first, and the error or fallback supporting description
 				// relation so assistive technology always receives context.
 				input.Invalid(true)
@@ -273,8 +273,12 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 				} else if o.SupportingText != "" {
 					input.Description(o.SupportingText)
 				}
-			} else if o.SupportingText != "" {
-				input.Description(o.SupportingText)
+			} else {
+				input.Invalid(false)
+				if !inField {
+					input.Error("")
+					input.Description(o.SupportingText)
+				}
 			}
 
 			if showAffix && o.Suffix != "" {
@@ -385,7 +389,7 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 		activeBorderInk = restBorderInk
 		restLabelInk = cs.OnSurface.Alpha(float32(tokens.DisabledContentOpacity))
 		activeLabelInk = restLabelInk
-	} else if o.Error {
+	} else if effErr {
 		restBorderInk = cs.Error
 		hoverBorderInk = cs.OnErrorContainer
 		if hoverBorderInk.A == 0 {
@@ -398,7 +402,7 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 	label := o.Label
 	style := labelStyle
 	hasEndIcon := o.TrailingIcon != nil
-	isErr := o.Error
+	isErr := effErr
 	restCenterOffset := dm.height * scaleUp / 2
 	floatOffset := dm.floatOffset * scaleUp
 	var outline *ui.Path
