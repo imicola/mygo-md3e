@@ -146,7 +146,13 @@ func main() {
 ├── datepicker.go      # DatePicker（Docked / Modal）与 DateRangePicker
 ├── timepicker.go      # TimePicker（Dial / Input，12h / 24h）
 ├── shell.go           # 桌面标题栏 WindowTitleBar 与 WindowController
+├── appshell.go        # AppShell（与 AdaptiveScaffold 共享 Grid 布局内核、SetZoom 与 Vibrancy 回退）
 ├── adaptive.go        # WindowSizeClass、AdaptiveScaffold、ListDetailPane、SupportingPane、BentoGrid/BentoSpan
+├── navsidebar.go      # NavigationSidebar（TreeBase 展开树 / 图标 Rail / Compact 底栏三态投影）
+├── actiontoolbar.go   # ActionToolbar（桥接 ui.Toolbar 具名按钮、roving focus 与溢出菜单）
+├── statusbar.go       # StatusBar（桌面状态栏与离散 RoleStatus 播报边界）
+├── routerview.go      # RouterView、HistoryButtons 与 Link（对齐 ui.Router 路由与历史导航）
+├── tabstrip.go        # TabStrip（桌面多文档标签栏：Pinned 分区、中键关闭、拖拽重排与越窗 OnDetach）
 ├── shapebutton.go     # ShapeButton、MorphIconButton 与 IconBadge
 ├── pilltabs.go        # PillTabs 与 SegmentedTabs
 ├── status.go          # SemanticTone、Tag、StatusPill 与 Avatar
@@ -250,15 +256,15 @@ func main() {
 | Card 与 Divider | `ElevatedCard`、`FilledCard`、`OutlinedCard`、`Card`、`Divider` |
 | 卡片式快捷开关与操作行 | `SwitchCard`、`ActionTile` |
 | Expressive 分段与虚拟化列表/数据表 | `List`、`ListItem`、`VirtualList`、`DataTable`、`DataTableCellText`、`ApplyDataTableMenuActions` |
-| 导航组件 | `NavigationBar`、`NavigationRail`（`NavigationRailIndicatorStyle`）、`NavigationDrawer` |
+| 导航组件 | `NavigationBar`、`NavigationRail`（`IconOnlyWidth`、`ShowToggle`、`Footer`）、`NavigationSidebar`（`NavGroup`、`NavItem`）、`NavigationDrawer` |
 | 层级树、面包屑与分页条 | `TreeView`（`TreeNode`、`TreeViewOptions`）、`Breadcrumb`（`BreadcrumbItem`、`BreadcrumbOptions`）、`Pagination`（`PaginationOptions`） |
-| 页面切换过渡容器 | `PageTransition`、`AnimatedContent`（`TransitionFadeThrough` / `TransitionSharedAxisY` / `TransitionSharedAxisX` / `TransitionNone`） |
-| 滑动指示器与胶囊分段 Tabs | `PrimaryTabs`、`SecondaryTabs`、`PillTabs`、`SegmentedTabs` |
+| 页面过渡与路由历史导航 | `PageTransition`、`AnimatedContent`、`RouterView`、`HistoryButtons`、`Link` |
+| 滑动指示器、胶囊与多文档 Tabs | `PrimaryTabs`、`SecondaryTabs`、`PillTabs`、`SegmentedTabs`、`TabStrip`（`DocumentTab`） |
 | Carousel（Hero / MultiBrowse / Uncontained） | `Carousel` |
 | 对话框与底部抽屉 | `AlertDialog`、`FullScreenDialog`、`BottomSheet` |
 | 菜单 | `DropdownMenu`、`MenuButton`、`ContextMenu` |
 | 日期与时间选择器 | `DatePicker`、`DateRangePicker`、`TimePicker` |
-| 桌面外壳与 Adaptive 布局 | `WindowTitleBar`、`WindowController`、`WindowSizeClass`、`WindowSizeClassForWidth`、`WindowSizeClassOf`、`ContentSizeClassOf`、`AdaptiveScaffold`、`ListDetailPane`、`SupportingPane`、`BentoGrid`、`BentoSpan` |
+| 桌面外壳、工具栏与 Adaptive 布局 | `AppShell`（`TopBarAcross`、`SidebarToTop`）、`WindowTitleBar`、`WindowController`、`ActionToolbar`、`StatusBar`、`WindowSizeClass`、`WindowSizeClassForWidth`、`WindowSizeClassOf`、`ContentSizeClassOf`、`AdaptiveScaffold`、`ListDetailPane`、`SupportingPane`、`BentoGrid`、`BentoSpan` |
 | 零膨胀矢量图标子包（`symbols`） | 252 个圆角 24×24 图标（`symbols.Home`、`symbols.PlayArrow`、`symbols.Pause`、`symbols.Settings`、`symbols.Terminal` 等）、`symbols.Custom`、`symbols.CustomEvenOdd` |
 
 ### 使用零膨胀 `symbols` 与异形交互组件

@@ -67,6 +67,10 @@ func main() {
 		"github.com/egoist/mygo/ui/video.",
 		module + "/shape.All", module + "/shape.ByName",
 		module + ".LoadingIndicator", module + ".DataTable", module + ".Carousel",
+		module + ".AppShell", module + ".NavigationSidebar",
+		module + ".ActionToolbar", module + ".StatusBar",
+		module + ".RouterView", module + ".HistoryButtons", module + ".Link",
+		module + ".TabStrip",
 	}
 	for _, entry := range shape.All() {
 		forbidden = append(forbidden, module+"/shape."+entry.Name)

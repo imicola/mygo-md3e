@@ -14,7 +14,8 @@
 //   - [github.com/imicola/mygo-md3e/symbols] provides 252 zero-bloat rounded 24x24 vector icons
 //     whose (*Symbol).Draw method values plug directly into [IconDraw].
 //   - package md3e itself holds the core components, from buttons and selection
-//     controls to navigation, overlays, virtualized tables, and local/SVG images.
+//     controls to desktop shells, sidebars, routers, document tabs, overlays,
+//     virtualized tables, and local/SVG images.
 //   - [github.com/imicola/mygo-md3e/media], [github.com/imicola/mygo-md3e/charts],
 //     [github.com/imicola/mygo-md3e/docview], and [github.com/imicola/mygo-md3e/codeview]
 //     are opt-in extension subpackages for network images/lightbox/video/audio players,

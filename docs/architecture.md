@@ -78,8 +78,11 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── divider.go              # M7: Horizontal / Vertical Divider
 ├── list.go                 # M7: Expressive List & ListItem（分段圆角、前/尾槽位）
 ├── navbar.go               # M7: NavigationBar
-├── navrail.go              # M7: NavigationRail（支持折叠/展开、FastSpatial 纵向滑移指示器与可选引导竖条）
+├── navrail.go              # M7/M19: NavigationRail（支持折叠/展开、IconOnlyWidth 56-64 DIP + PlainTooltip、ShowToggle、Footer 与导引竖条）
+├── navsidebar.go           # M19: NavigationSidebar（TreeBase 展开树 / 图标 Rail / Compact 底栏三态投影与 ID 焦点跟随）
 ├── transition.go           # M8/M18: 页面切换过渡容器（PageTransition / AnimatedContent：FadeThrough 90ms I + 180ms O 顺序两段 / SharedAxis 24 DIP + 120ms I / None）
+├── routerview.go           # M19: RouterView、HistoryButtons 与 Link（对齐 ui.Router 历史、TransitionMatch 与嵌套 Route.View）
+├── tabstrip.go             # M19: TabStrip（桌面多文档标签栏：Pinned 分区、中键关闭、批量快照、拖拽重排与越窗 OnDetach）
 ├── navdrawer.go            # M7: ModalNavigationDrawer & DismissibleNavigationDrawer
 ├── tabs.go                 # M7: PrimaryTabs & SecondaryTabs
 ├── carousel.go             # M7: Carousel（Hero / MultiBrowse / Uncontained）
@@ -88,8 +91,11 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── menu.go                 # M7: Expressive Menu / DropdownMenu / ContextMenu 样式
 ├── datepicker.go           # M8: DatePicker (Docked / Modal) & DateRangePicker
 ├── timepicker.go           # M8: TimePicker (Dial / Input)
-├── shell.go                # M9: WindowTitleBar 与 WindowController（零后端耦合的桌面标题栏外壳）
-├── adaptive.go             # M9: WindowSizeClass、ContentSizeClassOf、AdaptiveScaffold、ListDetailPane、SupportingPane、BentoGrid
+├── shell.go                # M9/M19: WindowTitleBar（SidebarToTop 安全区联动）与 WindowController
+├── appshell.go             # M19: AppShell（与 AdaptiveScaffold 共享 ui.Grid 布局内核、SetZoom 与 Vibrancy 回退）
+├── actiontoolbar.go        # M19: ActionToolbar（基于 ui.Toolbar 的具名按钮、roving focus 与溢出菜单）
+├── statusbar.go            # M19: StatusBar（桌面紧凑状态栏与离散 RoleStatus 播报边界）
+├── adaptive.go             # M9/M19: WindowSizeClass、ContentSizeClassOf、AdaptiveScaffold、ListDetailPane、SupportingPane、BentoGrid
 ├── shapebutton.go          # M10: ShapeButton、MorphIconButton（双向 Morph + 图标交叉过渡）与 IconBadge
 ├── pilltabs.go             # M10: PillTabs 与 SegmentedTabs（胶囊滑动指示器 + 徽章）
 ├── status.go               # M10: SemanticTone、Tag、StatusPill（离屏零帧呼吸点）与 Avatar（异形/图片/状态点）
@@ -147,6 +153,10 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── compat_m16_test.go      # M16.1: 外部消费者 API 兼容夹具与锁版 611bbf74402f 上游新能力回归测试
 ├── contrast_matrix_test.go # M17: 根包组件与 LerpTheme sRGB 对比度矩阵、SurfaceStyle 透传、顶部反射与去框/高对比 1.5 DIP 像素回归测试
 ├── keyframe_test.go        # M16.3/M18: §12.3–12.4 L1–L5 全量动效关键帧回归矩阵（O/I/S 四分点、合成 alpha、过冲上界、纯 Hover 零重建、重开 epoch、三态 ReduceMotion）
+├── shell_nav_test.go       # M19.1: NavigationRail 升级、ActionToolbar、StatusBar、AppShell 与 NavigationSidebar 回归测试
+├── router_test.go          # M19.2: RouterView、HistoryButtons 与 Link 回归测试
+├── tabstrip_test.go        # M19.3: TabStrip（分区/中键/快照关闭/拖拽/越窗）与 A→B→A 多文档集成验收测试
+├── m19_visual_board_test.go # M19: 桌面骨架亮/暗/高对比三档宽度无头视觉画板导出（受环境变量门控）
 ├── golden_test.go          # 纯几何 Golden 视觉基线测试（testdata/）
 └── examples/
     ├── m2-demo/            # M2: 独立可运行的令牌/动效/形状预览模块

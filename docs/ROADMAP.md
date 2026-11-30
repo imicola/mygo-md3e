@@ -125,19 +125,18 @@ flowchart LR
 
 ### P0：完整桌面应用交互骨架 — 第一波（主干框架 + 核心表单）
 
-#### M19 — 一体化外壳、可收起侧栏、路由跳转与多 Tab 工作区
+#### M19 — 一体化外壳、可收起侧栏、路由跳转与多 Tab 工作区（已完成）
 > **目标**：以“A 文档输入草稿 + 滚至第 800 行 → 切 B → 关 B → 回 A 无损恢复”为核心验收用例，交付完整桌面导航与多文档主干。
 
-- [ ] **M19.1 一体化 `AppShell`、双态可收起侧栏、`ActionToolbar` 与 `StatusBar`**
-  - 合并 `AppShell` 与 `AdaptiveScaffold` 私有布局内核，支持 `TopBarAcross` / `SidebarToTop` 双模式、共享稳定内容父链、`c.SetZoom` 单次安全写入与 `c.Vibrancy` 回退；
-  - 升级 `NavigationRail`（新增 `IconOnlyWidth` 56–64 DIP 极简纯图标态 + 自动 `PlainTooltip`、`ShowToggle` 内置折叠钮、`Footer` 槽位，保留旧 80 DIP 默认）；
-  - 新增 `NavigationSidebar`（与 Rail 共享 `NavGroup`/`NavItem` 稳定 string ID 数据模型，基于 `TreeBase` 或 `ui.Sidebar` 支持 `IconDraw`、分组折叠、首字母导航与收起投影切换，焦点按稳定 ID 跟随）；
-  - 新增 `ActionToolbar`（桥接 `ui.Toolbar` 具名按钮、末尾溢出菜单与 roving focus）与 `StatusBar`（离散状态变更才播报 `RoleStatus`）。
-- [ ] **M19.2 路由桥接与历史导航（对齐上游 `ui.Router`）**
-  - 新增 `RouterView`（独占上游过场，绝不叠包 `PageTransition`；支持 `TransitionMatch` 共享元素飞跃、嵌套 `Route.View`、保存/恢复 Router 临时配置，并明确 wasm 首 Router 与文档级历史所有权）；
-  - 新增 `HistoryButtons`（桥接 `ui.BackButton`/`ForwardButton` 及 15 项右键历史菜单）与 `Link`（桥接 `ui.Link`），侧栏与 `Breadcrumb` 从当前 route 派生激活态（渲染期严禁反推 `Push`）。
-- [ ] **M19.3 桌面多文档标签页（`TabStrip`）**
-  - 实现 `TabStrip`（`DocumentTab{ID, Title, Icon, Dirty, Pinned}`）：稳定 ID 映射 `TabsBase` 索引、新建/关闭/中键关闭（`HandleInput` Button=2 阈值校验）、脏状态确认前保留记录、Pinned 固定分区、超宽横向滚动 + 全部文档下拉菜单、右键批量快照关闭、拖拽重排（`ui.Drag`/`Drop`）与 `OnDetach`（`DragMissed` 越窗校验，拖出请求与建窗事务解耦）。
+- [x] **M19.1 一体化 `AppShell`、双态可收起侧栏、`ActionToolbar` 与 `StatusBar`（提交 `54a742b` & `5ce7a52`）**
+  - 已在 [appshell.go](../appshell.go) 与 [adaptive.go](../adaptive.go) 抽取基于 `ui.Grid` 的共享私有布局内核 `buildShellLayoutCore`，支撑 `AppShell`（`TopBarAcross` / `SidebarToTop`、`Zoom` 单次安全写入 `c.SetZoom`、`c.Vibrancy()` 透明透出与不透明回退）与 `AdaptiveScaffold` 共享稳定 `Content` 父链；同步在 [shell.go](../shell.go) 感知 `SidebarToTop` 物理安全区扣减；
+  - 已升级 [navrail.go](../navrail.go)（新增 `IconOnlyWidth` 56–64 DIP 极简纯图标态 + 自动 `PlainTooltip`、`ShowToggle` 内置折叠钮、`Footer` 槽位，保留 80 DIP 零值兼容）；
+  - 已新增 [navsidebar.go](../navsidebar.go)（基于 `ui.TreeBase` 展开树支持 `IconDraw`、`NavGroup.Open` L4 折叠、首字母定位与 `ContextMenu`；收起复用 56–64 DIP 图标 Rail；`AppShell` `WindowCompact` 下投影为底部导航栏 + `More` 溢出菜单，单帧唯一可操作投影且按稳定 `NavItem.ID` 转移焦点）；
+  - 已新增 [actiontoolbar.go](../actiontoolbar.go)（桥接 `ui.Toolbar` 具名按钮、roving focus 与自动溢出菜单）与 [statusbar.go](../statusbar.go)（`RoleRegion` 承载离散 `RoleStatus` 播报）。
+- [x] **M19.2 路由桥接与历史导航（对齐上游 `ui.Router`，提交 `a751cce`）**
+  - 已新增 [routerview.go](../routerview.go)：`RouterView` 直接桥接 `r.View`（绝不叠包 `PageTransition`，透传 `TransitionMatch` 与嵌套 `Route.View`，保存/还原临时 `Transition`/`Animation` 覆盖并在 `ReduceMotion` 下强制 `TransitionNone`，防同 `Router` 并发重入挂载）；`HistoryButtons` 桥接 `ui.BackButton`/`ForwardButton` 与 15 项右键历史菜单及 RTL 镜像；`Link` 桥接 `ui.Link` 并明确 wasm 首 `Router` 与每文档独立历史所有权。
+- [x] **M19.3 桌面多文档标签页（`TabStrip`，提交 `b299603`）**
+  - 已实现 [tabstrip.go](../tabstrip.go)（`DocumentTab{ID, Title, Icon, Dirty, Pinned}`）：稳定 string ID 双向映射 `ui.TabsBase` 索引、Pinned 前缀固定分区、独立关闭钮与 `Dirty` 标识、`HandleInput` `Button=2` 中键 4 DIP 阈值校验、右键快照批量关闭与固定菜单、超宽横向自动滚动 + 固定「全部文档」溢出菜单与新建钮、同分区 `ui.Drag`/`ui.Drop` 重排及 `DragMissed` 越窗 `OnDetach`（窗内空白与 `Escape` 取消安全无误触），并通过 [tabstrip_test.go](../tabstrip_test.go) 完成 A 文档草稿/选区/第 800 行滚动 → 切 B（超 10 页历史、脏取消、确认关闭）→ 回 A 无损恢复端到端验收；扩展 [dce_test.go](../dce_test.go) 禁表覆盖全部 M19 新组件，导出并核验 5 张 M19 无头亮/暗/高对比视觉画板。
 
 ---
 

@@ -146,7 +146,13 @@ Key conventions:
 ├── datepicker.go      # DatePicker (Docked / Modal) & DateRangePicker
 ├── timepicker.go      # TimePicker (Dial / Input, 12h / 24h)
 ├── shell.go           # Desktop WindowTitleBar & WindowController
+├── appshell.go        # AppShell (shared Grid shell layout core, SetZoom, Vibrancy fallback)
 ├── adaptive.go        # WindowSizeClass, AdaptiveScaffold, ListDetailPane, SupportingPane, BentoGrid/BentoSpan
+├── navsidebar.go      # NavigationSidebar (TreeBase expanded / IconOnly rail / Compact bottom bar)
+├── actiontoolbar.go   # ActionToolbar (ui.Toolbar roving focus & overflow menu)
+├── statusbar.go       # StatusBar (desktop bottom bar with discrete RoleStatus announcements)
+├── routerview.go      # RouterView, HistoryButtons & Link (ui.Router bridge)
+├── tabstrip.go        # TabStrip (desktop multi-doc tabs: pinned partition, middle-click, drag reorder & detach)
 ├── shapebutton.go     # ShapeButton, MorphIconButton, IconBadge
 ├── pilltabs.go        # PillTabs & SegmentedTabs
 ├── status.go          # SemanticTone, Tag, StatusPill, Avatar
@@ -250,15 +256,15 @@ Dependencies are strictly acyclic: `tokens` -> `motion` -> `shape` -> root `md3e
 | Cards & Divider | `ElevatedCard`, `FilledCard`, `OutlinedCard`, `Card`, `Divider` |
 | Quick Toggle & Action Tiles | `SwitchCard`, `ActionTile` |
 | Expressive Segmented List & Virtualized Data | `List`, `ListItem`, `VirtualList`, `DataTable`, `DataTableCellText`, `ApplyDataTableMenuActions` |
-| Navigation Bar / Rail / Drawer | `NavigationBar`, `NavigationRail` (`NavigationRailIndicatorStyle`), `NavigationDrawer` |
+| Navigation Bar / Rail / Sidebar / Drawer | `NavigationBar`, `NavigationRail` (`IconOnlyWidth`, `ShowToggle`, `Footer`), `NavigationSidebar` (`NavGroup`, `NavItem`), `NavigationDrawer` |
 | Hierarchical Tree, Breadcrumb & Pagination | `TreeView` (`TreeNode`, `TreeViewOptions`), `Breadcrumb` (`BreadcrumbItem`, `BreadcrumbOptions`), `Pagination` (`PaginationOptions`) |
-| Page Transition Container | `PageTransition`, `AnimatedContent` (`TransitionFadeThrough` / `TransitionSharedAxisY` / `TransitionSharedAxisX` / `TransitionNone`) |
-| Sliding-Indicator & Pill Tabs | `PrimaryTabs`, `SecondaryTabs`, `PillTabs`, `SegmentedTabs` |
+| Page Transition & Routing | `PageTransition`, `AnimatedContent`, `RouterView`, `HistoryButtons`, `Link` |
+| Sliding-Indicator, Pill & Document Tabs | `PrimaryTabs`, `SecondaryTabs`, `PillTabs`, `SegmentedTabs`, `TabStrip` (`DocumentTab`) |
 | Carousel (Hero / MultiBrowse / Uncontained) | `Carousel` |
 | Dialogs & BottomSheet | `AlertDialog`, `FullScreenDialog`, `BottomSheet` |
 | Menus | `DropdownMenu`, `MenuButton`, `ContextMenu` |
 | Date & Time Pickers | `DatePicker`, `DateRangePicker`, `TimePicker` |
-| Desktop Shell & Adaptive Layouts | `WindowTitleBar`, `WindowController`, `WindowSizeClass`, `WindowSizeClassForWidth`, `WindowSizeClassOf`, `ContentSizeClassOf`, `AdaptiveScaffold`, `ListDetailPane`, `SupportingPane`, `BentoGrid`, `BentoSpan` |
+| Desktop Shell, Toolbars & Adaptive Layouts | `AppShell` (`TopBarAcross`, `SidebarToTop`), `WindowTitleBar`, `WindowController`, `ActionToolbar`, `StatusBar`, `WindowSizeClass`, `WindowSizeClassForWidth`, `WindowSizeClassOf`, `ContentSizeClassOf`, `AdaptiveScaffold`, `ListDetailPane`, `SupportingPane`, `BentoGrid`, `BentoSpan` |
 | Zero-Bloat Vector Symbols (`symbols`) | 252 rounded 24×24 icons (`symbols.Home`, `symbols.PlayArrow`, `symbols.Pause`, `symbols.Settings`, `symbols.Terminal`, …), `symbols.Custom`, `symbols.CustomEvenOdd` |
 
 ### Using Zero-Bloat `symbols` & Expressive Shape Controls
