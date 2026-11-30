@@ -141,11 +141,15 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 		label = "Navigation"
 	}
 
+	railBg := SurfaceColorForElevation(th, tokens.Level1)
+	if inShellVibrancy(c) {
+		railBg = ui.Transparent
+	}
 	root := ui.Column(c).
 		DimDisabled(false).
 		FillHeight().
 		Clip().
-		Background(SurfaceColorForElevation(th, tokens.Level1)).
+		Background(railBg).
 		Role(ui.RoleNavigation).
 		FocusGroup(ui.Vertical).
 		Label(label)
@@ -199,6 +203,7 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 	}
 	railW := clampF32(rawW, collapsedW, max(upperBound, collapsedW))
 	root.Width(railW)
+	reportShellNavWidth(c, railW)
 	itemW := max(0, railW-2*padX)
 	itemH := baseItemH + (float32(navRailItemHeight)-baseItemH)*clampF32(expand, 0, 1)
 	itemGap := navRailItemGap(th.Density)

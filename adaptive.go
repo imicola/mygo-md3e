@@ -243,26 +243,12 @@ func AdaptiveScaffold(c *ui.Context, destinations []NavigationDestination, conte
 		winW = o.WidthOverride
 	}
 
-	root := ui.Column(c).
-		Fill().
-		Background(bg).
-		TextColor(th.ContentColorFor(bg))
-
-	selected := o.Selected
-	if selected == nil {
-		selected = ui.Local(root, adaptiveSelectedKey{}, func() int { return 0 })
-	}
-
-	root.Children(func() {
-		if o.Header != nil {
-			ui.Box(c.Key(adaptiveHeaderKey{})).FillWidth().Shrink(0).Children(func() {
-				o.Header()
-			})
-		}
-
-		ui.Row(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Children(func() {
-			contentW := winW
-			if class != WindowCompact && len(destinations) > 0 {
+	var selected *int
+	var sideNav func() (float32, bool)
+	var bottomNav func()
+	if len(destinations) > 0 {
+		if class != WindowCompact {
+			sideNav = func() (float32, bool) {
 				expanded := o.RailExpanded
 				if expanded == nil {
 					auto := class == WindowExpanded
@@ -277,43 +263,53 @@ func AdaptiveScaffold(c *ui.Context, destinations []NavigationDestination, conte
 					Label:         navLabel,
 					Disabled:      o.Disabled,
 				})
-				contentW = max(0, winW-liveRailW)
+				return liveRailW, true
 			}
-
-			ui.Box(c.Key(adaptiveContentKey{})).
-				Grow(1).
-				FillHeight().
-				MinWidth(0).
-				MinHeight(0).
-				Children(func() {
-					withContentWidth(c, contentW, func() {
-						if content != nil {
-							content()
-						}
-						if o.FAB != nil {
-							ui.Box(c.Key(adaptiveFABKey{})).
-								Attach(ui.AnchorBottomEnd, ui.AnchorBottomEnd).
-								End(16).
-								Bottom(16).
-								Children(func() {
-									o.FAB()
-								})
-						}
-					})
+		} else {
+			bottomNav = func() {
+				NavigationBar(c.Key(adaptiveNavBarKey{}), destinations, NavigationBarOptions{
+					Selected: selected,
+					Changed:  o.Changed,
+					Labels:   o.NavigationLabels,
+					Label:    navLabel,
+					Disabled: o.Disabled,
 				})
-		})
-
-		if class == WindowCompact && len(destinations) > 0 {
-			NavigationBar(c.Key(adaptiveNavBarKey{}), destinations, NavigationBarOptions{
-				Selected: selected,
-				Changed:  o.Changed,
-				Labels:   o.NavigationLabels,
-				Label:    navLabel,
-				Disabled: o.Disabled,
-			})
+			}
 		}
+	}
+
+	var titleBar func()
+	if o.Header != nil {
+		titleBar = func() {
+			o.Header()
+		}
+	}
+
+	var fab func()
+	if o.FAB != nil {
+		fab = func() {
+			o.FAB()
+		}
+	}
+
+	return buildShellLayoutCore(c, shellLayoutCoreOptions{
+		layout: TopBarAcross,
+		class:  class,
+		winW:   winW,
+		bg:     bg,
+		fg:     th.ContentColorFor(bg),
+		prepare: func(root ui.Element) {
+			selected = o.Selected
+			if selected == nil {
+				selected = ui.Local(root, adaptiveSelectedKey{}, func() int { return 0 })
+			}
+		},
+		titleBar:       titleBar,
+		sideNavigation: sideNav,
+		bottomNav:      bottomNav,
+		content:        content,
+		fab:            fab,
 	})
-	return root
 }
 
 // ListDetailPaneOptions configures ListDetailPane.

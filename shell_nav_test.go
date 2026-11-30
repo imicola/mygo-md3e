@@ -305,3 +305,364 @@ func TestStatusBarAnnouncementsAndHighContrast(t *testing.T) {
 		t.Fatalf("RTL StatusBar did not mirror slots: leading=%+v trailing=%+v", leadingBox, trailingBox)
 	}
 }
+
+func TestAppShellLayoutSwitchZoomTitleBarSafeInsetsAndVibrancy(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor, ThemeOptions{
+		Density:      tokens.DensityDesktop,
+		ReduceMotion: true,
+	})
+	layout := SidebarToTop
+	zoom := float32(1.0)
+	expanded := true
+	dest := "inbox"
+	draft := "hello"
+	leadClicks := 0
+	var localCounter *int
+	type contentStateKey struct{}
+
+	groups := []NavGroup{
+		{
+			ID:    "main",
+			Label: "Workspace",
+			Items: []NavItem{
+				{ID: "inbox", Label: "Inbox", Icon: mdicon.Add.Draw},
+				{ID: "docs", Label: "Docs", Icon: mdicon.Edit.Draw},
+			},
+		},
+	}
+
+	var gotContentClass WindowSizeClass
+	var gotVibrancy bool
+	var gotZoom float32
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		gotVibrancy = c.Vibrancy()
+		gotZoom = c.Zoom()
+		ThemeScope(c, th, func() {
+			AppShell(c.Key("shell"), func() {
+				gotContentClass = ContentSizeClassOf(c)
+				box := ui.Column(c.Key("editor-host")).Fill().Padding(16).Gap(8)
+				localCounter = ui.Local(box, contentStateKey{}, func() int { return 0 })
+				box.Children(func() {
+					if Button(c.Key("inc"), "Bump").Clicked() {
+						*localCounter++
+					}
+					TextField(c.Key("draft"), &draft, TextFieldOptions{Label: "Draft"})
+				})
+			}, AppShellOptions{
+				Layout: layout,
+				Zoom:   zoom,
+				TitleBar: func() {
+					WindowTitleBar(c, WindowTitleBarOptions{
+						Title: "Studio",
+						Leading: func() ui.Element {
+							btn := Button(c.Key("tb-lead"), "Lead", ButtonOptions{
+								Variant: ButtonText,
+								Size:    tokens.SizeXS,
+							})
+							if btn.Clicked() {
+								leadClicks++
+							}
+							return btn
+						},
+					})
+				},
+				Navigation: func() {
+					NavigationSidebar(c.Key("nav"), &dest, groups, SidebarOptions{
+						Expanded:      &expanded,
+						IconOnlyWidth: 56,
+						Label:         "Sidebar",
+					})
+				},
+				Status: func() {
+					StatusBar(c.Key("st"), func() {
+						ui.Text(c, "Ready")
+					})
+				},
+			})
+		}).Fill()
+	}, 1200, 720)
+
+	tt.SetTitleBar(ui.TitleBar{Height: 38, Left: 78, Right: 48})
+	tt.Frame()
+
+	// 1. SidebarToTop protects macOS-style left safe inset above sidebar items,
+	//    and Leading button in TitleBar starts right of sidebar (>= 192) without double-padding 78px.
+	inboxInfo, ok := tt.AccessByRole(ui.RoleTreeItem, "Inbox")
+	if !ok {
+		t.Fatal("missing Inbox tree item in SidebarToTop")
+	}
+	if inboxInfo.Bounds.Y < 38 {
+		t.Fatalf("SidebarToTop first item Y = %.1f, overlaps TitleBar safe height 38", inboxInfo.Bounds.Y)
+	}
+	leadInfo, ok := tt.AccessByRole(ui.RoleButton, "Lead")
+	if !ok {
+		t.Fatal("missing Lead button in TitleBar")
+	}
+	if leadInfo.Bounds.X < 192 || leadInfo.Bounds.X > 220 {
+		t.Fatalf("SidebarToTop TitleBar Leading X = %.1f, expected near sidebar edge [192..220]", leadInfo.Bounds.X)
+	}
+	if err := tt.Click("Lead"); err != nil {
+		t.Fatalf("click TitleBar Lead: %v", err)
+	}
+	if leadClicks != 1 {
+		t.Fatalf("leadClicks = %d, want 1", leadClicks)
+	}
+
+	// 2. Collapse sidebar to 56 DIP (< tb.Left 78 DIP): TitleBar Leading must stay past 78 DIP.
+	expanded = false
+	tt.Frame()
+	leadInfo, _ = tt.AccessByRole(ui.RoleButton, "Lead")
+	if leadInfo.Bounds.X < 78 {
+		t.Fatalf("with 56 DIP icon rail, TitleBar Leading X = %.1f overlaps tb.Left=78", leadInfo.Bounds.X)
+	}
+	expanded = true
+	tt.Frame()
+
+	// Mutate content state and focus the Draft input before layout & zoom switches.
+	if err := tt.Click("Bump"); err != nil {
+		t.Fatalf("click Bump: %v", err)
+	}
+	if err := tt.Click("Draft"); err != nil {
+		t.Fatalf("focus Draft: %v", err)
+	}
+	tt.Type(" world")
+	if draft != "hello world" || *localCounter != 1 {
+		t.Fatalf("before switch: draft=%q counter=%d", draft, *localCounter)
+	}
+
+	// 3. Switch SidebarToTop -> TopBarAcross AND zoom to 150% (1200/1.5 = 800 DIP -> Medium!).
+	layout = TopBarAcross
+	zoom = 1.5
+	tt.Frame()
+	if absF32(gotZoom-1.5) > 1e-3 {
+		t.Fatalf("gotZoom = %.2f, want 1.50", gotZoom)
+	}
+	if *localCounter != 1 || draft != "hello world" {
+		t.Fatalf("state lost across layout+zoom switch: draft=%q counter=%d", draft, *localCounter)
+	}
+	if gotContentClass != WindowExpanded && gotContentClass != WindowMedium {
+		t.Fatalf("unexpected content class at 150%% zoom: %v", gotContentClass)
+	}
+	// At 150% zoom on 1200px window (800 content DIP - 192 sidebar = 608 DIP), typing must still go into Draft!
+	tt.Type("!")
+	if draft != "hello world!" {
+		t.Fatalf("Draft lost focus across layout+zoom switch, draft=%q", draft)
+	}
+
+	// 4. Zoom 200% (1200/2 = 600 DIP, minus 192 = 408 DIP -> Compact ContentSizeClassOf).
+	zoom = 2.0
+	tt.Frame()
+	if gotContentClass != WindowCompact {
+		t.Fatalf("at 200%% zoom (600 - 192 = 408 DIP), ContentSizeClassOf = %v, want WindowCompact", gotContentClass)
+	}
+	// Resetting Zoom to 0 keeps current window zoom (2.0).
+	zoom = 0
+	tt.Frame()
+	if absF32(gotZoom-2.0) > 1e-3 {
+		t.Fatalf("Zoom:0 unexpectedly changed zoom from 2.0 to %.2f", gotZoom)
+	}
+
+	// 5. Vibrancy enabled vs disabled fallback.
+	zoom = 1.0
+	tt.SetZoom(1.0)
+	tt.SetVibrancy(true)
+	tt.Frame()
+	if !gotVibrancy {
+		t.Fatal("expected c.Vibrancy() == true after tt.SetVibrancy(true)")
+	}
+	tt.SetVibrancy(false)
+	tt.Frame()
+	if gotVibrancy {
+		t.Fatal("expected c.Vibrancy() == false after tt.SetVibrancy(false)")
+	}
+	// Non-vibrant window still draws opaque Surface background on shell.
+	img := tt.Image()
+	px := img.RGBAAt(10, 10)
+	if px.A != 255 {
+		t.Fatalf("non-vibrant fallback shell pixel alpha = %d, want opaque 255", px.A)
+	}
+}
+
+func TestNavigationSidebarProjectionsTypeSelectInsertAndFocus(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor, ThemeOptions{
+		Density:      tokens.DensityDesktop,
+		ReduceMotion: true,
+	})
+	selected := "files"
+	expanded := true
+	groupOpen := true
+	var selectedCalls []string
+	var menuCalls int
+
+	groups := []NavGroup{
+		{
+			ID:    "core",
+			Label: "Core",
+			Items: []NavItem{
+				{ID: "home", Label: "Home", Icon: mdicon.Add.Draw},
+				{
+					ID:    "files",
+					Label: "Files",
+					Badge: "7",
+					Icon:  mdicon.Edit.Draw,
+					Menu: func(m *ui.Menu) {
+						if m.Item("Reveal").Chosen() {
+							menuCalls++
+						}
+					},
+				},
+				{ID: "settings", Label: "Settings", Icon: mdicon.Search.Draw},
+			},
+		},
+		{
+			ID:    "extra",
+			Label: "Extra",
+			Open:  &groupOpen,
+			Items: []NavItem{
+				{ID: "logs", Label: "Logs", Icon: mdicon.Refresh.Draw},
+				{ID: "metrics", Label: "Metrics", Icon: mdicon.Star.Draw},
+				{ID: "alerts", Label: "Alerts", Icon: mdicon.ErrorOutline.Draw},
+			},
+		},
+	}
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			AppShell(c.Key("app"), func() {
+				ui.Column(c).Fill().Padding(16).Children(func() {
+					Button(c.Key("outside"), "OutsideBtn")
+				})
+			}, AppShellOptions{
+				Navigation: func() {
+					NavigationSidebar(c.Key("sidebar"), &selected, groups, SidebarOptions{
+						Label:         "Main",
+						Expanded:      &expanded,
+						IconOnlyWidth: 56,
+						OnSelected: func(id string) {
+							selectedCalls = append(selectedCalls, id)
+						},
+						Footer: func() {
+							Text(c, "v1.0", tokens.LabelSmall)
+						},
+					})
+				},
+			})
+		}).Fill()
+	}, 1000, 620)
+	tt.Frame()
+
+	// 1. Click Files, verify context menu, then type-select "s" -> Enter chooses Settings.
+	if err := tt.RightClick("Files"); err != nil {
+		t.Fatalf("right click Files: %v", err)
+	}
+	if err := tt.ChooseMenuItem("Reveal"); err != nil {
+		t.Fatalf("choose Reveal context menu item: %v", err)
+	}
+	if menuCalls != 1 {
+		t.Fatalf("menuCalls = %d, want 1", menuCalls)
+	}
+	if err := tt.Click("Files"); err != nil {
+		t.Fatalf("click Files: %v", err)
+	}
+	// Move focus onto tree item and use type-select 's' -> Settings, then Space/Enter to select.
+	tt.Key(0, ui.KeyS)
+	if !tt.Focused("Settings") {
+		t.Fatalf("type-select 's' did not focus Settings, texts=%q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	if selected != "settings" {
+		t.Fatalf("selected = %q after Enter on Settings, want settings", selected)
+	}
+
+	// 2. Insert a new item BEFORE item #2 ("files"): selected ID & focus on "settings" must survive.
+	groups[0].Items = []NavItem{
+		{ID: "home", Label: "Home", Icon: mdicon.Add.Draw},
+		{ID: "pinned", Label: "Pinned", Icon: mdicon.Pin.Draw},
+		groups[0].Items[1],
+		groups[0].Items[2],
+	}
+	tt.Frame()
+	if selected != "settings" || !tt.Focused("Settings") {
+		t.Fatalf("after inserting before item #2: selected=%q focusedSettings=%v", selected, tt.Focused("Settings"))
+	}
+
+	// 3. Collapse sidebar Tree -> IconOnly Rail while focus is on "Settings": focus transfers to Rail item "Settings".
+	expanded = false
+	tt.Frame()
+	nav, _ := tt.AccessByRole(ui.RoleNavigation, "Main")
+	if absF32(nav.Bounds.W-56) > 0.5 {
+		t.Fatalf("collapsed sidebar width = %.1f, want 56", nav.Bounds.W)
+	}
+	if !tt.Focused("Settings") {
+		t.Fatal("focus on Settings did not transfer from Tree to collapsed Rail projection")
+	}
+
+	// 4. Focus OutsideBtn in Content, then expand back to Tree: focus must STAY on OutsideBtn.
+	if err := tt.Click("OutsideBtn"); err != nil {
+		t.Fatalf("click OutsideBtn: %v", err)
+	}
+	expanded = true
+	tt.Frame()
+	if !tt.Focused("OutsideBtn") {
+		t.Fatal("expanding sidebar stole focus from OutsideBtn")
+	}
+
+	// 5. Collapsible group focus evacuation: focus Logs, collapse Extra -> focus moves to Extra header.
+	if err := tt.Click("Logs"); err != nil {
+		t.Fatalf("click Logs: %v", err)
+	}
+	tt.Key(0, ui.KeyLeft) // TreeBase Left on open branch or child -> parent/collapse
+	if !groupOpen {
+		// In case Left closed group directly when on group; otherwise click header.
+	}
+	if groupOpen {
+		if err := tt.Click("Extra"); err != nil {
+			t.Fatalf("click Extra header to collapse: %v", err)
+		}
+	}
+	if groupOpen {
+		t.Fatal("expected Extra group to collapse")
+	}
+	if !tt.Focused("Extra") {
+		t.Fatal("collapsing Extra group should return child focus to Extra header")
+	}
+	groupOpen = true
+	tt.Frame()
+
+	// 6. WindowCompact (< 600 DIP): projects as bottom NavigationBar with 4 tabs + "More" menu for overflow items.
+	tt.SetSize(480, 620)
+	tt.Frame()
+	nav, _ = tt.AccessByRole(ui.RoleNavigation, "Main")
+	if absF32(nav.Bounds.W-480) > 1 {
+		t.Fatalf("Compact bottom nav width = %.1f, want 480", nav.Bounds.W)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, "More"); !ok {
+		t.Fatal("expected More overflow menu button in Compact projection with >5 items")
+	}
+	if tt.HasText("Alerts") {
+		t.Fatalf("overflow item Alerts must not be rendered inline in Compact bar before opening More, texts=%q", tt.Texts())
+	}
+	// Selecting Alerts via the More MenuBase popup updates selected.
+	if err := tt.Click("More"); err != nil {
+		t.Fatalf("click More in Compact bar: %v", err)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "Alerts"); !ok {
+		t.Fatalf("expected Alerts menu item inside More popup, texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Alerts"); err != nil {
+		t.Fatalf("click Alerts in More popup: %v", err)
+	}
+	if selected != "alerts" {
+		t.Fatalf("selected = %q after choosing Alerts from More menu, want alerts", selected)
+	}
+
+	// 7. Standalone RTL NavigationSidebar mirrors Tree and Rail to physical right.
+	tt.SetSize(1000, 620)
+	tt.SetDirection(ui.RightToLeft)
+	tt.Frame()
+	nav, _ = tt.AccessByRole(ui.RoleNavigation, "Main")
+	if nav.Bounds.X < 750 {
+		t.Fatalf("RTL sidebar X = %.1f, expected on physical right (>= 750)", nav.Bounds.X)
+	}
+}

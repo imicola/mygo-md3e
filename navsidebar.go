@@ -1,0 +1,926 @@
+package md3e
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/imicola/mygo-md3e/internal/mdicon"
+	"github.com/imicola/mygo-md3e/motion"
+	"github.com/imicola/mygo-md3e/tokens"
+)
+
+// NavItem describes one navigation destination shared across NavigationSidebar,
+// collapsed icon-only Rail projection, and Compact bottom bar projection.
+type NavItem struct {
+	// ID uniquely identifies the destination across dynamic list changes,
+	// collapses, and projection transitions.
+	ID string
+	// Label is the visible item label and accessible name.
+	Label string
+	// Badge renders an optional trailing count or short status badge.
+	Badge string
+	// Icon draws the item's 24 DIP vector icon.
+	Icon IconDraw
+	// Menu optionally attaches a right-click context menu to the item.
+	Menu func(*ui.Menu)
+}
+
+// NavGroup groups related NavItems inside NavigationSidebar.
+type NavGroup struct {
+	// ID uniquely identifies this group across layout updates.
+	ID string
+	// Label is the optional section title.
+	Label string
+	// Open optionally controls whether the group is expanded in tree mode.
+	// When nil, the group remains always open.
+	Open *bool
+	// Items lists the destinations in this group.
+	Items []NavItem
+}
+
+// SidebarOptions configures NavigationSidebar.
+type SidebarOptions struct {
+	// Label names the navigation landmark for assistive technology; "Navigation"
+	// when empty.
+	Label string
+	// Expanded controls whether the sidebar renders as a full labeled tree (true)
+	// or collapses into an icon-only rail (false). When nil, local state
+	// initialized to true is used.
+	Expanded *bool
+	// Footer builds an optional bottom-pinned slot below the groups.
+	Footer func()
+	// OnSelected runs after the user chooses a new destination ID.
+	OnSelected func(id string)
+	// IconOnlyWidth sets the collapsed icon-only rail width in DIP (clamped to
+	// 56..64 DIP). Zero uses the Density default (56 Desktop/Compact, 64
+	// Comfortable).
+	IconOnlyWidth float32
+}
+
+type navSidebarProj uint8
+
+const (
+	navSidebarProjTree navSidebarProj = iota + 1
+	navSidebarProjRail
+	navSidebarProjBottom
+)
+
+type (
+	navSidebarExpandedKey   struct{}
+	navSidebarStateKey      struct{}
+	navSidebarTreeKey       struct{}
+	navSidebarScrollKey     struct{}
+	navSidebarFooterKey     struct{}
+	navSidebarGroupKey      struct{ id string }
+	navSidebarGroupHeadKey  struct{ id string }
+	navSidebarGroupStateKey struct{}
+	navSidebarItemKey       struct{ id string }
+	navSidebarRailListKey   struct{}
+	navSidebarMoreOpenKey   struct{}
+	navSidebarMoreMenuKey   struct{}
+)
+
+type navSidebarState struct {
+	prevProj navSidebarProj
+	handles  map[string]*ui.Handle
+}
+
+type navSidebarGroupState struct {
+	wasExpanded   bool
+	hadChildFocus bool
+	ghostCancel   ghostCancelBoolState
+}
+
+func (s *navSidebarState) handle(id string) *ui.Handle {
+	if s.handles == nil {
+		s.handles = make(map[string]*ui.Handle)
+	}
+	h := s.handles[id]
+	if h == nil {
+		h = &ui.Handle{}
+		s.handles[id] = h
+	}
+	return h
+}
+
+// NavigationSidebar builds an adaptive desktop navigation sidebar that projects
+// a single NavGroup/NavItem model into:
+//   - Expanded tree navigation (ui.TreeBase with Arrow/Home/End/Left/Right and
+//     first-letter type-select, external IconDraw, Badges, and ContextMenu),
+//   - Collapsed icon-only rail (56..64 DIP with PlainTooltips and smooth
+//     DefaultSpatial width spring), or
+//   - Compact bottom bar + overflow menu when placed inside AppShell at
+//     WindowCompact.
+//
+// Only one interactive projection is built per frame, and keyboard focus is
+// transferred across projection changes by stable NavItem.ID when focus was
+// inside a destination item.
+//
+//	md3e.NavigationSidebar(c, &app.dest, app.groups, md3e.SidebarOptions{
+//		Expanded:   &app.sidebarExpanded,
+//		OnSelected: app.navigate,
+//	})
+func NavigationSidebar(c *ui.Context, selected *string, groups []NavGroup, opts ...SidebarOptions) ui.Element {
+	if len(opts) > 1 {
+		panic("md3e: NavigationSidebar takes at most one SidebarOptions")
+	}
+	if selected == nil {
+		panic("md3e: NavigationSidebar requires a non-nil *string")
+	}
+	var o SidebarOptions
+	if len(opts) == 1 {
+		o = opts[0]
+	}
+
+	th := CurrentTheme(c)
+	cs := th.Colors
+	label := labelOr(o.Label, "Navigation")
+	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
+	compact := inAppShellCompact(c)
+	vibrant := inShellVibrancy(c)
+	rtl := c.Direction() == ui.RightToLeft
+
+	root := ui.Column(c).
+		DimDisabled(false).
+		Role(ui.RoleNavigation).
+		Label(label)
+
+	expanded := o.Expanded
+	if expanded == nil {
+		expanded = ui.Local(root, navSidebarExpandedKey{}, func() bool { return true })
+	}
+
+	proj := navSidebarProjTree
+	if compact {
+		proj = navSidebarProjBottom
+	} else if !*expanded {
+		proj = navSidebarProjRail
+	}
+
+	st := localPtr(root, navSidebarStateKey{}, func() *navSidebarState {
+		return &navSidebarState{}
+	})
+	pendingFocusID := ""
+	if st.prevProj != 0 && st.prevProj != proj {
+		for id, h := range st.handles {
+			if h != nil && h.Focused(c) {
+				pendingFocusID = id
+				break
+			}
+		}
+	}
+	st.prevProj = proj
+
+	bg := SurfaceColorForElevation(th, tokens.Level1)
+	if bg.A == 0 {
+		bg = cs.SurfaceContainerLow
+	}
+	if vibrant {
+		bg = ui.Transparent
+	}
+
+	var pendingSelectID string
+	hasPendingSelect := false
+	commitSelect := func(id string) {
+		if id == *selected {
+			return
+		}
+		*selected = id
+		if o.OnSelected != nil {
+			pendingSelectID = id
+			hasPendingSelect = true
+		}
+	}
+
+	if compact {
+		reportShellNavWidth(c, 0)
+		bottomBg := cs.SurfaceContainer
+		if bottomBg.A == 0 {
+			bottomBg = SurfaceColorForElevation(th, tokens.Level2)
+		}
+		root.FillWidth().Shrink(0).Background(bottomBg)
+		if hcW, hcCol := highContrastBorder(th); hcW > 0 {
+			root.Border(hcW, hcCol).BorderWidth(hcW, 0, 0, 0)
+		}
+		root.Children(func() {
+			buildSidebarBottomProjection(c, th, cs, st, selected, groups, pendingFocusID, commitSelect)
+		})
+		if hasPendingSelect && o.OnSelected != nil {
+			o.OnSelected(pendingSelectID)
+		}
+		return root
+	}
+
+	iconOnlyW := float32(56)
+	if th.Density.Normalize() == tokens.DensityComfortable {
+		iconOnlyW = 64
+	}
+	if isPositiveFiniteF32(o.IconOnlyWidth) {
+		iconOnlyW = clampF32(o.IconOnlyWidth, navRailIconOnlyMinWidth, navRailIconOnlyMaxWidth)
+	}
+	expandedW := max(iconOnlyW, float32(th.Density.NavRailExpandedWidth()))
+	availW, _ := c.Size()
+	maxW := expandedW
+	if availW > 0 {
+		maxW = min(maxW, max(availW, iconOnlyW))
+	}
+
+	expand := animateValue(root, animChan0, boolFloat(*expanded), th.Animation(motion.DefaultSpatial), reduce)
+	rawW := iconOnlyW + (maxW-iconOnlyW)*expand
+	upper := maxW * 1.02
+	if availW > 0 {
+		upper = min(upper, availW)
+	}
+	sidebarW := clampF32(rawW, iconOnlyW, max(upper, iconOnlyW))
+	reportShellNavWidth(c, sidebarW)
+
+	root.FillHeight().Clip().Width(sidebarW).Background(bg)
+	if hcW, hcCol := highContrastBorder(th); hcW > 0 {
+		if rtl {
+			root.Border(hcW, hcCol).BorderWidth(0, 0, 0, hcW)
+		} else {
+			root.Border(hcW, hcCol).BorderWidth(0, hcW, 0, 0)
+		}
+	}
+
+	root.Children(func() {
+		if proj == navSidebarProjTree {
+			buildSidebarTreeProjection(c, th, cs, st, label, selected, groups, pendingFocusID, reduce, rtl, commitSelect)
+		} else {
+			buildSidebarRailProjection(c, th, cs, st, selected, groups, sidebarW, iconOnlyW, pendingFocusID, reduce, rtl, commitSelect)
+		}
+		if o.Footer != nil {
+			padX := float32(10)
+			if proj == navSidebarProjRail {
+				padX = navRailIconOnlyPadX
+			}
+			ui.Column(c.Key(navSidebarFooterKey{})).
+				FillWidth().
+				Shrink(0).
+				Padding(10, padX, 10, padX).
+				Children(o.Footer)
+		}
+	})
+
+	if hasPendingSelect && o.OnSelected != nil {
+		o.OnSelected(pendingSelectID)
+	}
+	return root
+}
+
+func sidebarGroupKey(g *NavGroup, gi int) string {
+	if g.ID != "" {
+		return g.ID
+	}
+	return fmt.Sprintf("__group_%d", gi)
+}
+
+func sidebarItemKey(it *NavItem, gi, ii int) string {
+	if it.ID != "" {
+		return it.ID
+	}
+	return fmt.Sprintf("__item_%d_%d", gi, ii)
+}
+
+func buildSidebarTreeProjection(
+	c *ui.Context,
+	th *Theme,
+	cs tokens.ColorScheme,
+	st *navSidebarState,
+	label string,
+	selected *string,
+	groups []NavGroup,
+	pendingFocusID string,
+	reduce bool,
+	rtl bool,
+	commitSelect func(string),
+) {
+	itemH := float32(36)
+	typeRole := tokens.LabelLarge
+	switch th.Density.Normalize() {
+	case tokens.DensityCompact:
+		itemH = 30
+		typeRole = tokens.LabelMedium
+	case tokens.DensityComfortable:
+		itemH = 42
+	}
+	itemRadius := min(th.Shapes.Radius(tokens.ShapeLarge), itemH*0.5)
+
+	ui.Column(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+		ui.Scroll(c.Key(navSidebarScrollKey{})).Fill().Children(func() {
+			tree := ui.TreeBase(c.Key(navSidebarTreeKey{}))
+			tree.Root.FillWidth().Padding(8, 8, 8, 8).Gap(4).Label(label)
+			tree.Root.Children(func() {
+				siblingDir := 0
+				for gi := range groups {
+					g := &groups[gi]
+					gKey := sidebarGroupKey(g, gi)
+					slot := ui.Column(c.Key(navSidebarGroupKey{id: gKey})).FillWidth()
+					if reduce {
+						slot.Transition(instantElementTransition())
+					} else if siblingDir < 0 {
+						slot.Transition(ui.ElementTransition{
+							Position: true,
+							Duration: structuralCollapseDur,
+							Ease:     easeCurveI,
+						})
+					} else {
+						slot.Transition(ui.ElementTransition{
+							Position: true,
+							Duration: structuralExpandDur,
+							Ease:     easeCurveS,
+						})
+					}
+
+					slot.Children(func() {
+						if g.Open == nil {
+							if g.Label != "" {
+								ui.Row(c.Key(navSidebarGroupHeadKey{id: gKey})).
+									FillWidth().
+									Padding(8, 10, 4, 10).
+									Children(func() {
+										hdrTxt := ui.Text(c, g.Label).SingleLine()
+										applyTypeStyleWithTheme(th, hdrTxt, tokens.LabelSmall, true)
+										hdrTxt.TextColor(cs.OnSurfaceVariant)
+									})
+							}
+							for ii := range g.Items {
+								buildSidebarTreeItem(c, th, cs, st, tree, &g.Items[ii], gi, ii, itemH, itemRadius, typeRole, selected, pendingFocusID, 0, rtl, commitSelect)
+							}
+							return
+						}
+
+						gs := localPtr(slot, navSidebarGroupStateKey{}, func() *navSidebarGroupState {
+							return &navSidebarGroupState{}
+						})
+						c.Key(navSidebarGroupHeadKey{id: gKey})
+						hdr := tree.Item(g.Open)
+						openNow := *g.Open
+						hdr.Row.DimDisabled(false).
+							FocusRing(false).
+							FillWidth().
+							Height(28).
+							Padding(0, 8, 0, 8).
+							Gap(6).
+							AlignItems(ui.Center).
+							Radius(8).
+							Label(g.Label)
+
+						attachRippleWithContext(c, th, hdr.Row, StateLayerOptions{
+							Color:  cs.OnSurfaceVariant,
+							Radius: 8,
+						})
+
+						deg := clampF32(animateEffect(c, hdr.Row, th, animChan0, boolFloat(openNow), motion.FastEffects), 0, 1) * 90
+						if rtl {
+							deg = -deg
+						}
+						hdr.Row.Children(func() {
+							ui.Box(c).Size(14, 14).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+								if r.W <= 0 || r.H <= 0 {
+									return
+								}
+								chevron := mdicon.ChevronRight.Draw
+								if rtl {
+									chevron = mdicon.ChevronLeft.Draw
+								}
+								if absF32(deg) < 0.05 {
+									chevron(p, r, cs.OnSurfaceVariant)
+									return
+								}
+								p.Transform(ui.Rotation(deg), r.X+r.W/2, r.Y+r.H/2, func() {
+									chevron(p, r, cs.OnSurfaceVariant)
+								})
+							})
+							if g.Label != "" {
+								hdrTxt := ui.Text(c, g.Label).SingleLine().Grow(1)
+								applyTypeStyleWithTheme(th, hdrTxt, tokens.LabelSmall, true)
+								hdrTxt.TextColor(cs.OnSurfaceVariant)
+							}
+						})
+						if hdr.Row.Clicked() {
+							*g.Open = !*g.Open
+							openNow = *g.Open
+							c.Invalidate()
+						}
+
+						if gs.wasExpanded && !openNow {
+							siblingDir = -1
+							if gs.hadChildFocus || (slot.FocusWithin() && !hdr.Row.Focused()) {
+								hdr.Row.Focus()
+							}
+						} else if !gs.wasExpanded && openNow {
+							siblingDir = 1
+						}
+						gs.wasExpanded = openNow
+						if openNow {
+							gs.hadChildFocus = slot.FocusWithin() && !hdr.Row.Focused()
+						} else {
+							gs.hadChildFocus = false
+						}
+
+						gen := gs.ghostCancel.step(c.Now(), openNow, reduce, structuralCollapseDur+50*time.Millisecond)
+						stage := ui.Column(c.Key(stageGenKey{gen: gen})).Role(ui.RoleNone).FillWidth()
+						stage.Children(func() {
+							groupCol := hdr.Group(func() {
+								for ii := range g.Items {
+									buildSidebarTreeItem(c, th, cs, st, tree, &g.Items[ii], gi, ii, itemH, itemRadius, typeRole, selected, pendingFocusID, 12, rtl, commitSelect)
+								}
+							})
+							if groupCol.Valid() {
+								groupCol.FillWidth().Gap(2)
+								if reduce {
+									groupCol.Transition(instantElementTransition())
+								} else {
+									groupCol.Transition(ui.ElementTransition{
+										Duration:     structuralExpandDur,
+										Ease:         easeCurveS,
+										ExitDuration: structuralCollapseDur,
+										ExitEase:     easeCurveI,
+										Enter:        &ui.Motion{Collapse: true, Opacity: 1},
+										Exit:         &ui.Motion{Collapse: true, Opacity: 1},
+									})
+								}
+							}
+						})
+					})
+				}
+			})
+		})
+	})
+}
+
+func buildSidebarTreeItem(
+	c *ui.Context,
+	th *Theme,
+	cs tokens.ColorScheme,
+	st *navSidebarState,
+	tree ui.TreeParts,
+	it *NavItem,
+	gi, ii int,
+	itemH, itemRadius float32,
+	typeRole tokens.TypeRole,
+	selected *string,
+	pendingFocusID string,
+	extraIndent float32,
+	rtl bool,
+	commitSelect func(string),
+) {
+	key := sidebarItemKey(it, gi, ii)
+	c.Key(navSidebarItemKey{id: key})
+	item := tree.Item(nil)
+	isSel := *selected == it.ID
+
+	selT := clampF32(animateWithTheme(item.Row, th, animChan0, boolFloat(isSel), motion.FastEffects), 0, 1)
+	selBg := cs.SecondaryContainer
+	selInk := cs.OnSecondaryContainer
+	if selBg.A == 0 {
+		selBg = cs.PrimaryContainer
+		selInk = cs.OnPrimaryContainer
+	}
+	bg := ui.Transparent
+	if selT > 0.005 && selBg.A > 0 {
+		bg = selBg.Alpha(selT)
+	}
+	ink := cs.OnSurface.MixOklab(selInk, selT)
+	iconInk := cs.OnSurfaceVariant.MixOklab(selInk, selT)
+
+	item.Row.
+		DimDisabled(false).
+		FocusRing(false).
+		FillWidth().
+		Height(itemH).
+		Padding(0, 10, 0, 10+extraIndent).
+		Gap(10).
+		AlignItems(ui.Center).
+		Radius(itemRadius).
+		Background(bg).
+		TextColor(ink).
+		Label(it.Label).
+		AccessSelected(isSel)
+	if it.Badge != "" {
+		item.Row.Description(it.Badge)
+	}
+	item.Row.Bind(st.handle(key))
+	if it.ID != "" && pendingFocusID == it.ID {
+		item.Row.Focus()
+	}
+
+	attachRippleWithContext(c, th, item.Row, StateLayerOptions{
+		Color:  ink,
+		Radius: itemRadius,
+	})
+	if it.Menu != nil {
+		menuFn := it.Menu
+		item.Row.ContextMenu(func(m *ui.Menu) {
+			menuFn(m)
+		})
+	}
+	if selT > 0.01 && cs.Primary.A > 0 {
+		barCol := cs.Primary.Alpha(selT)
+		item.Row.Draw(func(p *ui.Painter, r ui.Rect) {
+			if r.W <= 0 || r.H <= 0 {
+				return
+			}
+			barW := float32(navRailAccentBarWidth)
+			barH := clampF32(r.H*0.5, 12, 20)
+			barY := r.Y + (r.H-barH)/2
+			barX := r.X + 2
+			if rtl {
+				barX = r.X + r.W - 2 - barW
+			}
+			p.Fill(ui.Rect{X: barX, Y: barY, W: barW, H: barH}, barCol, barW/2)
+		})
+	}
+	item.Row.Children(func() {
+		if it.Icon != nil {
+			drawIconBox(c, it.Icon, 20, iconInk)
+		}
+		txt := ui.Text(c, it.Label).SingleLine().Grow(1)
+		applyTypeStyleWithTheme(th, txt, typeRole, isSel)
+		txt.TextColor(ink)
+		if it.Badge != "" {
+			badgeBg := cs.SurfaceContainerHighest
+			badgeInk := cs.OnSurfaceVariant
+			if isSel && cs.Surface.A > 0 {
+				badgeBg = cs.Surface.Alpha(0.75)
+				badgeInk = cs.OnSurface
+			}
+			ui.Row(c).Height(18).PaddingX(6).Radius(9).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+				Background(badgeBg).Children(func() {
+				bt := TabularNums(ui.Text(c, it.Badge).SingleLine())
+				applyTypeStyleWithTheme(th, bt, tokens.LabelSmall)
+				bt.TextColor(badgeInk)
+			})
+		}
+	})
+	if item.Row.Clicked() {
+		commitSelect(it.ID)
+	}
+}
+
+type sidebarFlatEntry struct {
+	groupLabel string
+	item       *NavItem
+	key        string
+}
+
+func flattenVisibleSidebarItems(groups []NavGroup, includeClosed bool) []sidebarFlatEntry {
+	var out []sidebarFlatEntry
+	for gi := range groups {
+		g := &groups[gi]
+		if !includeClosed && g.Open != nil && !*g.Open {
+			continue
+		}
+		for ii := range g.Items {
+			it := &g.Items[ii]
+			out = append(out, sidebarFlatEntry{
+				groupLabel: g.Label,
+				item:       it,
+				key:        sidebarItemKey(it, gi, ii),
+			})
+		}
+	}
+	return out
+}
+
+func buildSidebarRailProjection(
+	c *ui.Context,
+	th *Theme,
+	cs tokens.ColorScheme,
+	st *navSidebarState,
+	selected *string,
+	groups []NavGroup,
+	sidebarW, iconOnlyW float32,
+	pendingFocusID string,
+	reduce bool,
+	rtl bool,
+	commitSelect func(string),
+) {
+	entries := flattenVisibleSidebarItems(groups, false)
+	padX := float32(navRailIconOnlyPadX)
+	itemGap := navRailItemGap(th.Density)
+	itemH := float32(navRailIconOnlyItemH)
+	collapsedItemW := max(24, iconOnlyW-2*padX)
+	cfg := navRailLayoutCfg{
+		iconOnly:         true,
+		collapsedItemW:   collapsedItemW,
+		collapsedPillH:   36,
+		collapsedIconTop: (itemH - float32(navRailIndicatorHigh)) * 0.5,
+		itemH:            itemH,
+	}
+
+	var listCol ui.Element
+	itemEls := make([]ui.Element, len(entries))
+	selIdx := -1
+	for i, ent := range entries {
+		if ent.item.ID == *selected {
+			selIdx = i
+			break
+		}
+	}
+
+	ui.Column(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+		ui.Scroll(c.Key(navSidebarScrollKey{})).Fill().Children(func() {
+			listCol = ui.Column(c.Key(navSidebarRailListKey{})).
+				FillWidth().
+				Padding(10, padX, 10, padX).
+				Gap(itemGap).
+				FocusGroup(ui.Vertical)
+			listCol.Children(func() {
+				for i, ent := range entries {
+					it := ent.item
+					isSel := *selected == it.ID
+					c.Key(navSidebarItemKey{id: ent.key})
+					el := ui.ButtonBase(c).
+						DimDisabled(false).
+						FocusRing(false).
+						FillWidth().
+						Height(itemH).
+						AlignItems(ui.Center).
+						Justify(ui.Center).
+						Radius(itemH / 2).
+						Label(it.Label).
+						Role(ui.RoleTab).
+						AccessSelected(isSel)
+					el.Bind(st.handle(ent.key))
+					if it.ID != "" && pendingFocusID == it.ID {
+						el.Focus()
+					}
+					selT := clampF32(animateEffect(c, el, th, animChan0, boolFloat(isSel), motion.FastEffects), 0, 1)
+					iconInk := cs.OnSurfaceVariant.MixOklab(cs.OnSecondaryContainer, selT)
+					el.Children(func() {
+						dest := NavigationDestination{
+							Label: it.Label,
+							Icon:  it.Icon,
+							Badge: it.Badge,
+						}
+						ui.Box(c).Size(collapsedItemW, navRailIndicatorHigh).Center().Children(func() {
+							badgedIcon(c, &dest, navRailIconSize, iconInk)
+						})
+					})
+					if it.Label != "" {
+						PlainTooltip(c, el, it.Label)
+					}
+					if it.Menu != nil {
+						menuFn := it.Menu
+						el.ContextMenu(func(m *ui.Menu) {
+							menuFn(m)
+						})
+					}
+					attachRippleWithContext(c, th, el, StateLayerOptions{
+						Color: iconInk,
+						Clip: func(r ui.Rect) (ui.Rect, [4]float32) {
+							box, radius := navRailPillRect(r, 0, 0, rtl, cfg)
+							return box, [4]float32{radius, radius, radius, radius}
+						},
+					})
+					if el.Clicked() {
+						commitSelect(it.ID)
+					}
+					itemEls[i] = el
+				}
+			})
+		})
+	})
+
+	if !listCol.Valid() {
+		return
+	}
+	ind := localPtr(listCol, navRailIndStateKey{}, func() *navRailIndicatorState {
+		return &navRailIndicatorState{}
+	})
+	ind.paintedListValid = false
+	srv := c.Services()
+	if selIdx >= 0 {
+		selEl := itemEls[selIdx]
+		listBox := listCol.LayoutBounds()
+		itemBox := selEl.LayoutBounds()
+		targetY := 10 + float32(selIdx)*(itemH+itemGap)
+		targetH := itemH
+		if listBox.H > 0 && itemBox.H > 0 {
+			targetY = itemBox.Y - listBox.Y
+			targetH = itemBox.H
+		}
+		ind.builtRelY = targetY
+		ind.builtItemH = targetH
+		if !ind.set || !ind.hasSel {
+			ind.y = listCol.Jump(animChan0, targetY)
+			ind.h = listCol.Jump(animChan1, targetH)
+			if !ind.set {
+				ind.alpha = listCol.Jump(animChan2, 1)
+			} else {
+				ind.alpha = animateValue(listCol, animChan2, 1, th.Animation(motion.FastEffects), reduce)
+			}
+			ind.set = true
+			ind.hasSel = true
+		} else {
+			ind.y = animateValue(listCol, animChan0, targetY, th.Animation(motion.FastSpatial), reduce)
+			ind.h = animateValue(listCol, animChan1, targetH, th.Animation(motion.FastSpatial), reduce)
+			ind.alpha = animateValue(listCol, animChan2, 1, th.Animation(motion.FastEffects), reduce)
+		}
+		if selEl.Valid() {
+			selEl.Draw(func(_ *ui.Painter, tr ui.Rect) {
+				if !selEl.Valid() || !ind.paintedListValid || tr.W <= 0 || tr.H <= 0 {
+					return
+				}
+				if absF32((tr.Y-ind.paintedListY)-ind.builtRelY) > 0.5 || absF32(tr.H-ind.builtItemH) > 0.5 {
+					srv.Invalidate()
+				}
+			})
+		}
+	} else {
+		if !ind.set {
+			ind.alpha = listCol.Jump(animChan2, 0)
+			ind.set = true
+			ind.hasSel = false
+		} else {
+			ind.hasSel = false
+			ind.alpha = animateValue(listCol, animChan2, 0, th.Animation(motion.FastEffects), reduce)
+		}
+	}
+	indAlpha := clampF32(ind.alpha, 0, 1)
+	if !ind.set || indAlpha <= 0.001 || ind.h <= 0 {
+		return
+	}
+	pillColor := cs.SecondaryContainer.Alpha(indAlpha)
+	barColor := cs.Primary.Alpha(indAlpha)
+	indY, indH := ind.y, ind.h
+	listCol.Draw(func(p *ui.Painter, r ui.Rect) {
+		if r.W <= 0 || r.H <= 0 {
+			return
+		}
+		if listCol.Valid() {
+			ind.paintedListY = r.Y
+			ind.paintedListValid = true
+		}
+		cell := ui.Rect{
+			X: r.X + padX,
+			Y: r.Y + indY,
+			W: max(0, r.W-2*padX),
+			H: indH,
+		}
+		if cell.W <= 0 || cell.H <= 0 {
+			return
+		}
+		box, radius := navRailPillRect(cell, 0, 0, rtl, cfg)
+		if box.W > 0 && box.H > 0 {
+			p.FillRadii(box, [4]float32{radius, radius, radius, radius}, pillColor)
+			if barColor.A > 0 {
+				barW := float32(navRailAccentBarWidth)
+				barH := clampF32(box.H*0.5, 14, 24)
+				barY := box.Y + (box.H-barH)/2
+				barX := r.X + navRailAccentBarInset
+				if rtl {
+					barX = r.X + r.W - navRailAccentBarInset - barW
+				}
+				p.Fill(ui.Rect{X: barX, Y: barY, W: barW, H: barH}, barColor, barW/2)
+			}
+		}
+	})
+}
+
+func buildSidebarBottomProjection(
+	c *ui.Context,
+	th *Theme,
+	cs tokens.ColorScheme,
+	st *navSidebarState,
+	selected *string,
+	groups []NavGroup,
+	pendingFocusID string,
+	commitSelect func(string),
+) {
+	entries := flattenVisibleSidebarItems(groups, true)
+	if len(entries) == 0 {
+		return
+	}
+	primary := entries
+	var overflow []sidebarFlatEntry
+	if len(entries) > 5 {
+		primary = entries[:4]
+		overflow = entries[4:]
+	}
+
+	bar := ui.Row(c).
+		FillWidth().
+		Height(navBarHeight).
+		Padding(8, 8, 8, 8).
+		Gap(4).
+		AlignItems(ui.Center).
+		Justify(ui.SpaceEvenly).
+		FocusGroup(ui.Horizontal)
+
+	bar.Children(func() {
+		for _, ent := range primary {
+			it := ent.item
+			isSel := *selected == it.ID
+			c.Key(navSidebarItemKey{id: ent.key})
+			tab := ui.ButtonBase(c).
+				DimDisabled(false).
+				FocusRing(false).
+				Grow(1).
+				FillHeight().
+				Column().
+				AlignItems(ui.Center).
+				Justify(ui.Center).
+				Gap(4).
+				Radius(12).
+				Label(it.Label).
+				Role(ui.RoleTab).
+				AccessSelected(isSel)
+			tab.Bind(st.handle(ent.key))
+			if it.ID != "" && pendingFocusID == it.ID {
+				tab.Focus()
+			}
+
+			selT := clampF32(animateEffect(c, tab, th, animChan0, boolFloat(isSel), motion.FastEffects), 0, 1)
+			iconInk := cs.OnSurfaceVariant.MixOklab(cs.OnSecondaryContainer, selT)
+			textInk := cs.OnSurfaceVariant.MixOklab(cs.OnSurface, selT)
+			attachRippleWithContext(c, th, tab, StateLayerOptions{
+				Color:  iconInk,
+				Radius: 12,
+			})
+			tab.Children(func() {
+				pill := ui.Box(c).Size(navBarIndicatorWide, navBarIndicatorHigh).Radius(navBarIndicatorHigh / 2).Center()
+				if selT > 0.005 {
+					pill.Background(cs.SecondaryContainer.Alpha(selT))
+				}
+				pill.Children(func() {
+					dest := NavigationDestination{Label: it.Label, Icon: it.Icon, Badge: it.Badge}
+					badgedIcon(c, &dest, navBarIconSize, iconInk)
+				})
+				txt := ui.Text(c, it.Label).SingleLine().MaxWidthPercent(100)
+				applyTypeStyleWithTheme(th, txt, tokens.LabelMedium, isSel)
+				txt.TextColor(textInk)
+			})
+			if tab.Clicked() {
+				commitSelect(it.ID)
+			}
+		}
+
+		if len(overflow) > 0 {
+			moreSelected := false
+			for _, ent := range overflow {
+				if ent.item.ID == *selected {
+					moreSelected = true
+					break
+				}
+			}
+			moreOpen := localBool(bar, navSidebarMoreOpenKey{})
+			m := ui.MenuBase(c.Key(navSidebarMoreMenuKey{}), moreOpen)
+			moreBtn := m.Trigger.
+				DimDisabled(false).
+				FocusRing(false).
+				Grow(1).
+				FillHeight().
+				Column().
+				AlignItems(ui.Center).
+				Justify(ui.Center).
+				Gap(4).
+				Radius(12).
+				Label("More")
+			iconInk := cs.OnSurfaceVariant
+			if moreSelected {
+				iconInk = cs.OnSecondaryContainer
+			}
+			attachRippleWithContext(c, th, moreBtn, StateLayerOptions{
+				Color:  iconInk,
+				Radius: 12,
+			})
+			moreBtn.Children(func() {
+				pill := ui.Box(c).Size(navBarIndicatorWide, navBarIndicatorHigh).Radius(navBarIndicatorHigh / 2).Center()
+				if moreSelected {
+					pill.Background(cs.SecondaryContainer)
+				}
+				pill.Children(func() {
+					drawIconBox(c, mdicon.MoreHoriz.Draw, navBarIconSize, iconInk)
+				})
+				txt := ui.Text(c, "More").SingleLine().MaxWidthPercent(100)
+				applyTypeStyleWithTheme(th, txt, tokens.LabelMedium, moreSelected)
+				txt.TextColor(cs.OnSurface)
+			})
+			m.Popup(func(panel ui.Element) {
+				styleMenuPanel(c, th, panel, MenuOptions{Label: "More navigation"})
+				var items []MenuItem
+				lastGroup := ""
+				for _, ent := range overflow {
+					if ent.groupLabel != "" && ent.groupLabel != lastGroup && len(items) > 0 {
+						items = append(items, MenuItem{Separator: true})
+					}
+					lastGroup = ent.groupLabel
+					id := ent.item.ID
+					items = append(items, MenuItem{
+						Label:     ent.item.Label,
+						Icon:      ent.item.Icon,
+						Checkable: true,
+						Checked:   *selected == id,
+						OnClick:   func() { commitSelect(id) },
+					})
+				}
+				buildMenuItems(c, th, m, items, 0)
+			})
+		}
+	})
+}

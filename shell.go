@@ -144,6 +144,8 @@ func WindowTitleBar(c *ui.Context, opts ...WindowTitleBarOptions) ui.Element {
 	th := CurrentTheme(c)
 	cs := th.Colors
 	tb := c.TitleBar()
+	winW, _ := c.Size()
+	vibrantTitle, leftInset, rightInset, winW := resolveShellTitleChrome(c, sanitizeNonNegF32(tb.Left), sanitizeNonNegF32(tb.Right), winW)
 
 	minH := titleBarMinHeight(th.Density)
 	if isPositiveFiniteF32(o.Height) {
@@ -152,21 +154,25 @@ func WindowTitleBar(c *ui.Context, opts ...WindowTitleBarOptions) ui.Element {
 	barH := max(minH, sanitizeNonNegF32(tb.Height))
 
 	bg := o.Background
+	var fg ui.Color
 	if bg.A == 0 {
 		if o.Elevation > tokens.Level0 {
 			bg = SurfaceColorForElevation(th, o.Elevation)
+			fg = th.ContentColorFor(bg)
+		} else if vibrantTitle {
+			bg = ui.Transparent
+			fg = cs.OnSurface
 		} else {
 			bg = cs.SurfaceContainerLowest
 			if bg.A == 0 {
 				bg = cs.Surface
 			}
+			fg = th.ContentColorFor(bg)
 		}
+	} else {
+		fg = th.ContentColorFor(bg)
 	}
-	fg := th.ContentColorFor(bg)
 	label := labelOr(o.Label, "Title bar")
-
-	leftInset := sanitizeNonNegF32(tb.Left)
-	rightInset := sanitizeNonNegF32(tb.Right)
 
 	showPin := o.Pinned != nil || o.OnPin != nil
 	showMin := o.ShowWindowControls || o.OnMinimize != nil
@@ -245,7 +251,6 @@ func WindowTitleBar(c *ui.Context, opts ...WindowTitleBarOptions) ui.Element {
 		titleRole = tokens.LabelLarge
 	}
 
-	winW, _ := c.Size()
 	hasStartChrome := o.Leading != nil || leftInset > 0
 	hasEndChrome := o.Trailing != nil || showPin || hasWinControls || rightInset > 0
 	hasMultipleEndSlots := (o.Trailing != nil && (showPin || hasWinControls || rightInset > 0)) ||
