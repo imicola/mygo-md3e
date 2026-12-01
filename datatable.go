@@ -383,6 +383,167 @@ func DataTableCellText(c *ui.Context, text string, opts ...DataTableCellOptions)
 	return el
 }
 
+type tableStateOverrideSpec struct {
+	ItemKey          func(int) any
+	Selected         *int
+	Selection        ui.Selector
+	RowLabel         func(int) string
+	IsHeader         func(int) bool
+	Sort             *ui.SortOrder
+	SortBy           *[]ui.SortOrder
+	RoundRows        bool
+	CellSelect       bool
+	CellsStyle       ui.CellsStyle
+	HeaderMenu       func(*ui.Menu, int)
+	HeaderCell       func(ui.Element, int)
+	CellMenu         func(*ui.Menu, int, int)
+	RowHeight        float32
+	SkipKeyAndHeader bool
+}
+
+func buildTableContainer(
+	c *ui.Context,
+	th *Theme,
+	shapeScale tokens.ShapeScale,
+	elevation tokens.ElevationLevel,
+	hairline bool,
+	optDisabled bool,
+) (ui.Element, bool, ui.Color) {
+	if shapeScale == tokens.ShapeNone {
+		shapeScale = tokens.ShapeLarge
+	}
+	surfOpt := SurfaceOptions{
+		Hairline:   hairline,
+		ShapeScale: shapeScale,
+		Clip:       true,
+	}
+	if !hairline {
+		if hcW, hcCol := highContrastBorder(th); hcW > 0 {
+			surfOpt.BorderWidth = hcW
+			surfOpt.BorderColor = hcCol
+		}
+	}
+	if elevation > tokens.Level0 {
+		surfOpt.Elevation = elevation
+	} else {
+		surfOpt.TonalElevation = tokens.Level1
+		surfOpt.DisableShadow = true
+	}
+
+	root := Surface(c, surfOpt).DimDisabled(false).MinWidth(0).MinHeight(0)
+	if optDisabled {
+		root.Disabled(true)
+	}
+	disabled := optDisabled || root.IsDisabled()
+	containerBg := resolveSurfaceBackground(th, surfOpt)
+	return root, disabled, containerBg
+}
+
+func installTableHeaderCellOverlay(
+	state *ui.ListState,
+	th *Theme,
+	uiCols []ui.TableColumn,
+	elevation tokens.ElevationLevel,
+	userHeaderCell func(ui.Element, int),
+	hasExternalState bool,
+	disabled bool,
+) func() {
+	headerBg := SurfaceColorForElevation(th, tokens.Level2)
+	if elevation >= tokens.Level2 {
+		headerBg = SurfaceColorForElevation(th, min(elevation+1, tokens.Level5))
+	}
+	prevHeaderCell := state.HeaderCell
+	if userHeaderCell == nil && hasExternalState {
+		userHeaderCell = prevHeaderCell
+	}
+	primaryInk := th.Colors.Primary
+	state.HeaderCell = func(cell ui.Element, col int) {
+		cell.Background(headerBg)
+		if !disabled && isTableSortColumnActive(state, uiCols, col) && primaryInk.A > 0 {
+			cell.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				if r.W <= 0 || r.H <= 2 {
+					return
+				}
+				p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 2, W: r.W, H: 2}, primaryInk, 0)
+			})
+		}
+		if userHeaderCell != nil {
+			userHeaderCell(cell, col)
+		}
+	}
+	if hasExternalState {
+		return func() { state.HeaderCell = prevHeaderCell }
+	}
+	return func() {}
+}
+
+func isTableSortColumnActive(state *ui.ListState, uiCols []ui.TableColumn, col int) bool {
+	if col < 0 || col >= len(uiCols) {
+		return false
+	}
+	id := uiCols[col].ID
+	if id == "" {
+		id = uiCols[col].Title
+	}
+	if id == "" {
+		return false
+	}
+	if state.Sort != nil && state.Sort.Column == id {
+		return true
+	}
+	if state.SortBy != nil {
+		for _, so := range *state.SortBy {
+			if so.Column == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func buildWrappedTableCell(
+	c *ui.Context,
+	track *dataTableTrack,
+	uiCols []ui.TableColumn,
+	monoFont string,
+	onRowClick, onRowSubmit bool,
+	col int,
+	inner func(),
+) (clicked, doubleClicked bool) {
+	numeric, mono := false, false
+	colAlign := ui.Start
+	if col >= 0 && col < len(uiCols) {
+		colMeta := &track.columns[col]
+		numeric, mono = colMeta.Numeric, colMeta.Mono
+		colAlign = uiCols[col].Align
+	}
+	if !numeric && !mono && !onRowClick && !onRowSubmit {
+		inner()
+		return false, false
+	}
+	cellBox := ui.Row(c).
+		Grow(1).FillHeight().
+		AlignItems(ui.Center).
+		Justify(colAlign).
+		Shrink(1).MinWidth(0)
+	if numeric {
+		TabularNums(cellBox)
+	}
+	if mono {
+		cellBox.Font(monoFont)
+	}
+	// RowClicked marks the upstream row clickable for builds with
+	// either callback, including submit-only tables.
+	if (onRowClick || onRowSubmit) && cellBox.RowClicked() && onRowClick {
+		clicked = true
+	}
+	if onRowSubmit && cellBox.RowDoubleClicked() {
+		doubleClicked = true
+	}
+	cellBox.Children(inner)
+	return clicked, doubleClicked
+}
+
 // DataTable builds a Material Design 3 Expressive data table over ui.Table,
 // preserving sticky headers, column drag reordering, edge resizing,
 // double-click auto-fit, single/multi-column sorting, cell block selection,
@@ -404,95 +565,18 @@ func DataTable(c *ui.Context, columns []DataTableColumn, count int, cell func(ro
 		origUI = th.ToUITheme()
 	}
 
-	shapeScale := o.ShapeScale
-	if shapeScale == tokens.ShapeNone {
-		shapeScale = tokens.ShapeLarge
-	}
-	surfOpt := SurfaceOptions{
-		Hairline:   o.Hairline,
-		ShapeScale: shapeScale,
-		Clip:       true,
-	}
-	if !o.Hairline {
-		if hcW, hcCol := highContrastBorder(th); hcW > 0 {
-			surfOpt.BorderWidth = hcW
-			surfOpt.BorderColor = hcCol
-		}
-	}
-	if o.Elevation > tokens.Level0 {
-		surfOpt.Elevation = o.Elevation
-	} else {
-		surfOpt.TonalElevation = tokens.Level1
-		surfOpt.DisableShadow = true
-	}
-
-	root := Surface(c, surfOpt).DimDisabled(false).MinWidth(0).MinHeight(0)
-	if o.Disabled {
-		root.Disabled(true)
-	}
-	disabled := o.Disabled || root.IsDisabled()
-
-	containerBg := resolveSurfaceBackground(th, surfOpt)
+	root, disabled, containerBg := buildTableContainer(c, th, o.ShapeScale, o.Elevation, o.Hairline, o.Disabled)
 	tableTheme := buildDataTableUITheme(root, origUI, th, containerBg, disabled)
 	registerThemeAlias(tableTheme, th)
 
 	state := resolveDataTableState(root, th, o)
 	track := ui.Local(root, dataTableTrackKey{}, func() dataTableTrack { return dataTableTrack{} })
-	syncDataTableLayoutIn(state, o, track)
+	syncTableLayoutIn(state, o.Layout, track)
 
 	uiCols := track.updateColumns(columns)
-	headerBg := SurfaceColorForElevation(th, tokens.Level2)
-	if o.Elevation >= tokens.Level2 {
-		headerBg = SurfaceColorForElevation(th, min(o.Elevation+1, tokens.Level5))
-	}
-	activeSortCol := func(col int) bool {
-		if col < 0 || col >= len(uiCols) {
-			return false
-		}
-		id := uiCols[col].ID
-		if id == "" {
-			id = uiCols[col].Title
-		}
-		if id == "" {
-			return false
-		}
-		if state.Sort != nil && state.Sort.Column == id {
-			return true
-		}
-		if state.SortBy != nil {
-			for _, so := range *state.SortBy {
-				if so.Column == id {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	userHeaderCell := o.HeaderCell
-	prevHeaderCell := state.HeaderCell
-	if userHeaderCell == nil && o.State != nil {
-		userHeaderCell = prevHeaderCell
-	}
-	primaryInk := th.Colors.Primary
-	state.HeaderCell = func(cell ui.Element, col int) {
-		cell.Background(headerBg)
-		if !disabled && activeSortCol(col) && primaryInk.A > 0 {
-			cell.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				if r.W <= 0 || r.H <= 2 {
-					return
-				}
-				p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 2, W: r.W, H: 2}, primaryInk, 0)
-			})
-		}
-		if userHeaderCell != nil {
-			userHeaderCell(cell, col)
-		}
-	}
-	if o.State != nil {
-		defer func() {
-			state.HeaderCell = prevHeaderCell
-		}()
-	}
+	restoreHeaderCell := installTableHeaderCellOverlay(state, th, uiCols, o.Elevation, o.HeaderCell, o.State != nil, disabled)
+	defer restoreHeaderCell()
+
 	onRowClick := !disabled && o.OnRowClick != nil
 	onRowSubmit := !disabled && o.OnRowSubmit != nil
 	monoFont := th.MonoFont
@@ -500,26 +584,7 @@ func DataTable(c *ui.Context, columns []DataTableColumn, count int, cell func(ro
 		monoFont = "monospace"
 	}
 
-	var prevSort ui.SortOrder
-	var prevSortBy []ui.SortOrder
-	if !disabled && o.OnSortChanged != nil {
-		if state.Sort != nil {
-			prevSort = *state.Sort
-		}
-		if state.SortBy != nil {
-			prevSortBy = *state.SortBy
-		}
-	}
-	// Cell builders may update the caller's sort slice in place.
-	if !slices.Equal(track.sortBeforeBuild, prevSortBy) {
-		if len(prevSortBy) == 0 || cap(track.sortBeforeBuild)/2 > len(prevSortBy) {
-			track.sortBeforeBuild = slices.Clone(prevSortBy)
-		} else {
-			clear(track.sortBeforeBuild)
-			track.sortBeforeBuild = append(track.sortBeforeBuild[:0], prevSortBy...)
-		}
-	}
-
+	prevSort := track.snapshotSort(state, !disabled && o.OnSortChanged != nil)
 	track.clickedRow, track.doubleClickedRow = -1, -1
 
 	root.Children(func() {
@@ -535,39 +600,13 @@ func DataTable(c *ui.Context, columns []DataTableColumn, count int, cell func(ro
 						cell(row, 0)
 						return
 					}
-					numeric, mono := false, false
-					colAlign := ui.Start
-					if col >= 0 && col < len(uiCols) {
-						colMeta := &track.columns[col]
-						numeric, mono = colMeta.Numeric, colMeta.Mono
-						colAlign = uiCols[col].Align
-					}
-					if !numeric && !mono && !onRowClick && !onRowSubmit {
+					if clicked, dbl := buildWrappedTableCell(c, track, uiCols, monoFont, onRowClick, onRowSubmit, col, func() {
 						cell(row, col)
-						return
-					}
-					cellBox := ui.Row(c).
-						Grow(1).FillHeight().
-						AlignItems(ui.Center).
-						Justify(colAlign).
-						Shrink(1).MinWidth(0)
-					if numeric {
-						TabularNums(cellBox)
-					}
-					if mono {
-						cellBox.Font(monoFont)
-					}
-					// RowClicked marks the upstream row clickable for builds with
-					// either callback, including submit-only tables.
-					if (onRowClick || onRowSubmit) && cellBox.RowClicked() && onRowClick {
+					}); clicked {
 						track.clickedRow = row
-					}
-					if onRowSubmit && cellBox.RowDoubleClicked() {
+					} else if dbl {
 						track.doubleClickedRow = row
 					}
-					cellBox.Children(func() {
-						cell(row, col)
-					})
 				}
 
 				tableEl := ui.Table(c, state, uiCols, count, wrappedCell).
@@ -581,8 +620,10 @@ func DataTable(c *ui.Context, columns []DataTableColumn, count int, cell func(ro
 				}
 
 				tableChanged := tableEl.Changed()
-				dispatchDataTablePostBuild(
-					state, tableEl, tableChanged, count, o, track, prevSort, disabled,
+				dispatchTablePostBuild(
+					state, tableEl, tableChanged, count,
+					o.Layout, o.OnSortChanged, o.OnLayoutChanged, o.OnRowClick, o.OnRowSubmit,
+					track, prevSort, disabled,
 				)
 			})
 	})
@@ -645,15 +686,44 @@ func buildDataTableUITheme(root ui.Element, origUI *ui.Theme, th *Theme, contain
 }
 
 func resolveDataTableState(root ui.Element, th *Theme, o DataTableOptions) *ui.ListState {
-	ov := ui.Local(root, dataTableOverrideKey{}, func() dataTableStateOverrides { return dataTableStateOverrides{} })
-	var s *ui.ListState
+	spec := tableStateOverrideSpec{
+		ItemKey:    o.ItemKey,
+		Selected:   o.Selected,
+		Selection:  o.Selection,
+		RowLabel:   o.RowLabel,
+		IsHeader:   o.IsHeader,
+		Sort:       o.Sort,
+		SortBy:     o.SortBy,
+		RoundRows:  o.RoundRows,
+		CellSelect: o.CellSelect,
+		CellsStyle: o.CellsStyle,
+		HeaderMenu: o.HeaderMenu,
+		HeaderCell: o.HeaderCell,
+		CellMenu:   o.CellMenu,
+		RowHeight:  o.RowHeight,
+	}
 	if o.State != nil {
-		s = o.State
-		if ov.target != nil && ov.target != s {
-			ov.restore()
-		}
-		ov.target = s
+		applyTableListStateOverrides(root, o.State, th, nil, spec)
+		return o.State
+	}
+	ov := ui.Local(root, dataTableOverrideKey{}, func() dataTableStateOverrides { return dataTableStateOverrides{} })
+	if ov.target != nil {
+		ov.restore()
+	}
+	s := ui.Local(root, dataTableStateKey{}, func() ui.ListState { return ui.ListState{} })
+	lead := ui.Local(root, dataTableLeadKey{}, func() int { return -1 })
+	applyTableListStateValues(s, th, lead, spec)
+	return s
+}
 
+func applyTableListStateOverrides(root ui.Element, s *ui.ListState, th *Theme, fallbackLead *int, o tableStateOverrideSpec) {
+	ov := ui.Local(root, dataTableOverrideKey{}, func() dataTableStateOverrides { return dataTableStateOverrides{} })
+	if ov.target != nil && ov.target != s {
+		ov.restore()
+	}
+	ov.target = s
+
+	if !o.SkipKeyAndHeader {
 		if o.ItemKey != nil {
 			if !ov.overrodeKey {
 				ov.baseKey = s.Key
@@ -665,43 +735,52 @@ func resolveDataTableState(root ui.Element, th *Theme, o DataTableOptions) *ui.L
 			ov.baseKey = nil
 			ov.overrodeKey = false
 		}
+	}
 
-		if o.Selected != nil {
-			if !ov.overrodeSelected {
-				ov.baseSelected = s.Selected
-				ov.overrodeSelected = true
-			}
-			s.Selected = o.Selected
-		} else if ov.overrodeSelected {
-			s.Selected = ov.baseSelected
+	switch {
+	case o.Selected != nil:
+		if !ov.overrodeSelected {
+			ov.baseSelected = s.Selected
+			ov.overrodeSelected = true
+		}
+		s.Selected = o.Selected
+	case fallbackLead != nil && s.Selected == nil && o.Selection != nil:
+		if !ov.overrodeSelected {
 			ov.baseSelected = nil
-			ov.overrodeSelected = false
+			ov.overrodeSelected = true
 		}
+		s.Selected = fallbackLead
+	case ov.overrodeSelected:
+		s.Selected = ov.baseSelected
+		ov.baseSelected = nil
+		ov.overrodeSelected = false
+	}
 
-		if o.Selection != nil {
-			if !ov.overrodeSelection {
-				ov.baseSelection = s.Selection
-				ov.overrodeSelection = true
-			}
-			s.Selection = o.Selection
-		} else if ov.overrodeSelection {
-			s.Selection = ov.baseSelection
-			ov.baseSelection = nil
-			ov.overrodeSelection = false
+	if o.Selection != nil {
+		if !ov.overrodeSelection {
+			ov.baseSelection = s.Selection
+			ov.overrodeSelection = true
 		}
+		s.Selection = o.Selection
+	} else if ov.overrodeSelection {
+		s.Selection = ov.baseSelection
+		ov.baseSelection = nil
+		ov.overrodeSelection = false
+	}
 
-		if o.RowLabel != nil {
-			if !ov.overrodeLabel {
-				ov.baseLabel = s.Label
-				ov.overrodeLabel = true
-			}
-			s.Label = o.RowLabel
-		} else if ov.overrodeLabel {
-			s.Label = ov.baseLabel
-			ov.baseLabel = nil
-			ov.overrodeLabel = false
+	if o.RowLabel != nil {
+		if !ov.overrodeLabel {
+			ov.baseLabel = s.Label
+			ov.overrodeLabel = true
 		}
+		s.Label = o.RowLabel
+	} else if ov.overrodeLabel {
+		s.Label = ov.baseLabel
+		ov.baseLabel = nil
+		ov.overrodeLabel = false
+	}
 
+	if !o.SkipKeyAndHeader {
 		if o.IsHeader != nil {
 			if !ov.overrodeHeader {
 				ov.baseHeader = s.Header
@@ -713,137 +792,108 @@ func resolveDataTableState(root ui.Element, th *Theme, o DataTableOptions) *ui.L
 			ov.baseHeader = nil
 			ov.overrodeHeader = false
 		}
+	}
 
-		if o.Sort != nil {
-			if !ov.overrodeSort {
-				ov.baseSort = s.Sort
-				ov.overrodeSort = true
-			}
-			s.Sort = o.Sort
-		} else if ov.overrodeSort {
-			s.Sort = ov.baseSort
-			ov.baseSort = nil
-			ov.overrodeSort = false
+	if o.Sort != nil {
+		if !ov.overrodeSort {
+			ov.baseSort = s.Sort
+			ov.overrodeSort = true
 		}
-
-		if o.SortBy != nil {
-			if !ov.overrodeSortBy {
-				ov.baseSortBy = s.SortBy
-				ov.overrodeSortBy = true
-			}
-			s.SortBy = o.SortBy
-		} else if ov.overrodeSortBy {
-			s.SortBy = ov.baseSortBy
-			ov.baseSortBy = nil
-			ov.overrodeSortBy = false
-		}
-
-		if o.RoundRows {
-			if !ov.overrodeRoundRows {
-				ov.baseRoundRows = s.RoundRows
-				ov.overrodeRoundRows = true
-			}
-			s.RoundRows = true
-		} else if ov.overrodeRoundRows {
-			s.RoundRows = ov.baseRoundRows
-			ov.overrodeRoundRows = false
-		}
-
-		if o.CellSelect {
-			if !ov.overrodeCellSelect {
-				ov.baseCellSelect = s.CellSelect
-				ov.overrodeCellSelect = true
-			}
-			s.CellSelect = true
-		} else if ov.overrodeCellSelect {
-			s.CellSelect = ov.baseCellSelect
-			ov.overrodeCellSelect = false
-		}
-
-		if o.CellsStyle != (ui.CellsStyle{}) {
-			if !ov.overrodeCellsStyle && !ov.autoCellsStyle {
-				ov.baseCellsStyle = s.CellsStyle
-			}
-			s.CellsStyle = o.CellsStyle
-			ov.overrodeCellsStyle = true
-			ov.autoCellsStyle = false
-		} else {
-			if ov.overrodeCellsStyle {
-				s.CellsStyle = ov.baseCellsStyle
-				ov.overrodeCellsStyle = false
-			}
-			if ov.autoCellsStyle && s.CellsStyle != ov.lastAutoCellsStyle {
-				// Caller explicitly updated s.CellsStyle directly; adopt as caller-owned.
-				ov.autoCellsStyle = false
-			}
-			if s.CellSelect {
-				if s.CellsStyle == (ui.CellsStyle{}) || ov.autoCellsStyle {
-					if !ov.autoCellsStyle {
-						ov.baseCellsStyle = ui.CellsStyle{}
-					}
-					auto := dataTableDefaultCellsStyle(th)
-					s.CellsStyle = auto
-					ov.autoCellsStyle = true
-					ov.lastAutoCellsStyle = auto
-				}
-			} else if ov.autoCellsStyle {
-				s.CellsStyle = ov.baseCellsStyle
-				ov.autoCellsStyle = false
-			}
-		}
-
-		if o.HeaderMenu != nil {
-			if !ov.overrodeHeaderMenu {
-				ov.baseHeaderMenu = s.HeaderMenu
-				ov.overrodeHeaderMenu = true
-			}
-			s.HeaderMenu = o.HeaderMenu
-		} else if ov.overrodeHeaderMenu {
-			s.HeaderMenu = ov.baseHeaderMenu
-			ov.baseHeaderMenu = nil
-			ov.overrodeHeaderMenu = false
-		}
-
-		if o.CellMenu != nil {
-			if !ov.overrodeCellMenu {
-				ov.baseCellMenu = s.CellMenu
-				ov.overrodeCellMenu = true
-			}
-			s.CellMenu = o.CellMenu
-		} else if ov.overrodeCellMenu {
-			s.CellMenu = ov.baseCellMenu
-			ov.baseCellMenu = nil
-			ov.overrodeCellMenu = false
-		}
-	} else {
-		if ov.target != nil {
-			ov.restore()
-		}
-		s = ui.Local(root, dataTableStateKey{}, func() ui.ListState { return ui.ListState{} })
-		lead := ui.Local(root, dataTableLeadKey{}, func() int { return -1 })
-		s.Key = o.ItemKey
-		s.Selection = o.Selection
-		s.Label = o.RowLabel
-		s.Header = o.IsHeader
 		s.Sort = o.Sort
+	} else if ov.overrodeSort {
+		s.Sort = ov.baseSort
+		ov.baseSort = nil
+		ov.overrodeSort = false
+	}
+
+	if o.SortBy != nil {
+		if !ov.overrodeSortBy {
+			ov.baseSortBy = s.SortBy
+			ov.overrodeSortBy = true
+		}
 		s.SortBy = o.SortBy
-		s.RoundRows = o.RoundRows
-		s.CellSelect = o.CellSelect
+	} else if ov.overrodeSortBy {
+		s.SortBy = ov.baseSortBy
+		ov.baseSortBy = nil
+		ov.overrodeSortBy = false
+	}
+
+	if o.RoundRows {
+		if !ov.overrodeRoundRows {
+			ov.baseRoundRows = s.RoundRows
+			ov.overrodeRoundRows = true
+		}
+		s.RoundRows = true
+	} else if ov.overrodeRoundRows {
+		s.RoundRows = ov.baseRoundRows
+		ov.overrodeRoundRows = false
+	}
+
+	if o.CellSelect {
+		if !ov.overrodeCellSelect {
+			ov.baseCellSelect = s.CellSelect
+			ov.overrodeCellSelect = true
+		}
+		s.CellSelect = true
+	} else if ov.overrodeCellSelect {
+		s.CellSelect = ov.baseCellSelect
+		ov.overrodeCellSelect = false
+	}
+
+	if o.CellsStyle != (ui.CellsStyle{}) {
+		if !ov.overrodeCellsStyle && !ov.autoCellsStyle {
+			ov.baseCellsStyle = s.CellsStyle
+		}
 		s.CellsStyle = o.CellsStyle
+		ov.overrodeCellsStyle = true
+		ov.autoCellsStyle = false
+	} else {
+		if ov.overrodeCellsStyle {
+			s.CellsStyle = ov.baseCellsStyle
+			ov.overrodeCellsStyle = false
+		}
+		if ov.autoCellsStyle && s.CellsStyle != ov.lastAutoCellsStyle {
+			// Caller explicitly updated s.CellsStyle directly; adopt as caller-owned.
+			ov.autoCellsStyle = false
+		}
+		if s.CellSelect {
+			if s.CellsStyle == (ui.CellsStyle{}) || ov.autoCellsStyle {
+				if !ov.autoCellsStyle {
+					ov.baseCellsStyle = ui.CellsStyle{}
+				}
+				auto := dataTableDefaultCellsStyle(th)
+				s.CellsStyle = auto
+				ov.autoCellsStyle = true
+				ov.lastAutoCellsStyle = auto
+			}
+		} else if ov.autoCellsStyle {
+			s.CellsStyle = ov.baseCellsStyle
+			ov.autoCellsStyle = false
+		}
+	}
+
+	if o.HeaderMenu != nil {
+		if !ov.overrodeHeaderMenu {
+			ov.baseHeaderMenu = s.HeaderMenu
+			ov.overrodeHeaderMenu = true
+		}
 		s.HeaderMenu = o.HeaderMenu
-		s.HeaderCell = o.HeaderCell
+	} else if ov.overrodeHeaderMenu {
+		s.HeaderMenu = ov.baseHeaderMenu
+		ov.baseHeaderMenu = nil
+		ov.overrodeHeaderMenu = false
+	}
+
+	if o.CellMenu != nil {
+		if !ov.overrodeCellMenu {
+			ov.baseCellMenu = s.CellMenu
+			ov.overrodeCellMenu = true
+		}
 		s.CellMenu = o.CellMenu
-		switch {
-		case o.Selected != nil:
-			s.Selected = o.Selected
-		case o.Selection != nil:
-			s.Selected = lead
-		default:
-			s.Selected = nil
-		}
-		if s.CellSelect && s.CellsStyle == (ui.CellsStyle{}) {
-			s.CellsStyle = dataTableDefaultCellsStyle(th)
-		}
+	} else if ov.overrodeCellMenu {
+		s.CellMenu = ov.baseCellMenu
+		ov.baseCellMenu = nil
+		ov.overrodeCellMenu = false
 	}
 
 	if isPositiveFiniteF32(o.RowHeight) {
@@ -851,7 +901,60 @@ func resolveDataTableState(root ui.Element, th *Theme, o DataTableOptions) *ui.L
 	} else {
 		s.RowHeight = dataTableRowHeight(th.Density)
 	}
-	return s
+}
+
+func applyTableListStateValues(s *ui.ListState, th *Theme, lead *int, o tableStateOverrideSpec) {
+	s.Key = o.ItemKey
+	s.Selection = o.Selection
+	s.Label = o.RowLabel
+	s.Header = o.IsHeader
+	s.Sort = o.Sort
+	s.SortBy = o.SortBy
+	s.RoundRows = o.RoundRows
+	s.CellSelect = o.CellSelect
+	s.CellsStyle = o.CellsStyle
+	s.HeaderMenu = o.HeaderMenu
+	s.HeaderCell = o.HeaderCell
+	s.CellMenu = o.CellMenu
+	switch {
+	case o.Selected != nil:
+		s.Selected = o.Selected
+	case o.Selection != nil:
+		s.Selected = lead
+	default:
+		s.Selected = nil
+	}
+	if s.CellSelect && s.CellsStyle == (ui.CellsStyle{}) {
+		s.CellsStyle = dataTableDefaultCellsStyle(th)
+	}
+	if isPositiveFiniteF32(o.RowHeight) {
+		s.RowHeight = o.RowHeight
+	} else {
+		s.RowHeight = dataTableRowHeight(th.Density)
+	}
+}
+
+func (t *dataTableTrack) snapshotSort(state *ui.ListState, trackSort bool) ui.SortOrder {
+	var prevSort ui.SortOrder
+	var prevSortBy []ui.SortOrder
+	if trackSort {
+		if state.Sort != nil {
+			prevSort = *state.Sort
+		}
+		if state.SortBy != nil {
+			prevSortBy = *state.SortBy
+		}
+	}
+	// Cell builders may update the caller's sort slice in place.
+	if !slices.Equal(t.sortBeforeBuild, prevSortBy) {
+		if len(prevSortBy) == 0 || cap(t.sortBeforeBuild)/2 > len(prevSortBy) {
+			t.sortBeforeBuild = slices.Clone(prevSortBy)
+		} else {
+			clear(t.sortBeforeBuild)
+			t.sortBeforeBuild = append(t.sortBeforeBuild[:0], prevSortBy...)
+		}
+	}
+	return prevSort
 }
 
 func (t *dataTableTrack) updateColumns(columns []DataTableColumn) []ui.TableColumn {
@@ -886,29 +989,33 @@ func (t *dataTableTrack) updateColumns(columns []DataTableColumn) []ui.TableColu
 	return t.uiColumns
 }
 
-func syncDataTableLayoutIn(state *ui.ListState, o DataTableOptions, track *dataTableTrack) {
-	if o.Layout == nil {
+func syncTableLayoutIn(state *ui.ListState, layout *ui.TableLayout, track *dataTableTrack) {
+	if layout == nil {
 		return
 	}
 	if !track.hasLayout {
-		if len(o.Layout.Order) > 0 || len(o.Layout.Widths) > 0 {
-			state.Columns = cloneTableLayout(*o.Layout)
-			track.lastSyncedLayout = cloneTableLayout(*o.Layout)
+		if len(layout.Order) > 0 || len(layout.Widths) > 0 {
+			state.Columns = cloneTableLayout(*layout)
+			track.lastSyncedLayout = cloneTableLayout(*layout)
 		}
 		return
 	}
-	if !tableLayoutEqual(*o.Layout, track.lastSyncedLayout) {
-		state.Columns = cloneTableLayout(*o.Layout)
-		track.lastSyncedLayout = cloneTableLayout(*o.Layout)
+	if !tableLayoutEqual(*layout, track.lastSyncedLayout) {
+		state.Columns = cloneTableLayout(*layout)
+		track.lastSyncedLayout = cloneTableLayout(*layout)
 	}
 }
 
-func dispatchDataTablePostBuild(
+func dispatchTablePostBuild(
 	state *ui.ListState,
 	tableEl ui.Element,
 	tableChanged bool,
 	count int,
-	o DataTableOptions,
+	layout *ui.TableLayout,
+	onSortChanged func(ui.SortOrder, []ui.SortOrder),
+	onLayoutChanged func(ui.TableLayout),
+	onRowClick func(int),
+	onRowSubmit func(int),
 	track *dataTableTrack,
 	prevSort ui.SortOrder,
 	disabled bool,
@@ -922,12 +1029,12 @@ func dispatchDataTablePostBuild(
 	if state.SortBy != nil {
 		curSortBy = *state.SortBy
 	}
-	if !disabled && o.OnSortChanged != nil && (curSort != prevSort || !slices.Equal(curSortBy, track.sortBeforeBuild)) {
-		o.OnSortChanged(curSort, slices.Clone(curSortBy))
+	if !disabled && onSortChanged != nil && (curSort != prevSort || !slices.Equal(curSortBy, track.sortBeforeBuild)) {
+		onSortChanged(curSort, slices.Clone(curSortBy))
 	}
 
-	if o.Layout != nil && !tableLayoutEqual(state.Columns, track.lastSyncedLayout) {
-		*o.Layout = cloneTableLayout(state.Columns)
+	if layout != nil && !tableLayoutEqual(state.Columns, track.lastSyncedLayout) {
+		*layout = cloneTableLayout(state.Columns)
 		track.lastSyncedLayout = cloneTableLayout(state.Columns)
 	}
 	if !track.hasLayout {
@@ -936,22 +1043,22 @@ func dispatchDataTablePostBuild(
 		track.lastReportedLayout = cloneTableLayout(state.Columns)
 	} else if !disabled && tableChanged && !tableLayoutEqual(state.Columns, track.lastReportedLayout) {
 		track.lastReportedLayout = cloneTableLayout(state.Columns)
-		if o.OnLayoutChanged != nil {
-			o.OnLayoutChanged(cloneTableLayout(state.Columns))
+		if onLayoutChanged != nil {
+			onLayoutChanged(cloneTableLayout(state.Columns))
 		}
 	}
 
-	if !disabled && clickedRow >= 0 && o.OnRowClick != nil {
-		o.OnRowClick(clickedRow)
+	if !disabled && clickedRow >= 0 && onRowClick != nil {
+		onRowClick(clickedRow)
 	}
-	if !disabled && o.OnRowSubmit != nil {
+	if !disabled && onRowSubmit != nil {
 		submitted := tableEl.Submitted()
 		if submitted || doubleClickedRow >= 0 {
 			submittedRow := doubleClickedRow
 			if state.Selected != nil && *state.Selected >= 0 && *state.Selected < count {
 				submittedRow = *state.Selected
 			}
-			o.OnRowSubmit(submittedRow)
+			onRowSubmit(submittedRow)
 		}
 	}
 }
