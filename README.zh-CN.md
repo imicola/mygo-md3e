@@ -146,6 +146,12 @@ func main() {
 ├── combobox.go        # Combobox（草稿隔离与失焦回滚）、Autocomplete（自由提交）与 TokenField（Query/切片快照）
 ├── disclosure.go      # Collapsible 与 Accordion（SingleOpen、焦点撤离、AccessHidden 与主题级静态 ReduceMotion 分支）
 ├── form.go            # Form（>=600/<600 响应式同键切换与 Dirty 事务栏）、FormField 与 SettingsGroup
+├── popover.go         # Popover（ui.PopoverBase 桥接、每实例宿主键、嵌套退出传播与 L2 Flip 动效）
+├── sidesheet.go       # SideSheet（Standard SplitSecond 内联分栏与 L3 Modal 自动降级/焦点归还）
+├── kbd.go             # KeyChord、FormatKeyChord 与非交互 Kbd 快捷键帽
+├── commandpalette.go  # CommandPalette（每窗口局部栈、四级稳定排序、rune 级 RichText 高亮）
+├── findbar.go         # FindBar（孤立 ui.FindBar 包装、Aa/.* 正则校验与 Replace 替换行）
+├── toast.go           # ToastStack（3 条并发堆叠、物理/RTL 角落锁定与语义高对比色）与 PostSnackbar 适配器
 ├── loading.go …       # 指示器与反馈：LoadingIndicator、Linear/Circular/Wavy 进度条、Badge、Tooltip、Snackbar
 ├── card.go …          # 容器、导航与浮层：Card、Divider、List、NavBar/Rail/Drawer、Tabs、Carousel、Dialog、Sheet、Menu
 ├── datepicker.go      # DatePicker（Docked / Modal）与 DateRangePicker
@@ -246,7 +252,7 @@ func main() {
 | 标签、状态胶囊与头像 | `Tag`、`StatusPill`、`Avatar`、`SemanticTone` |
 | 骨架屏、空状态与提示横幅 | `Skeleton`、`EmptyState`、`Banner` |
 | Tooltip | `PlainTooltip`、`RichTooltip` |
-| Snackbar | `SnackbarHost`、`SnackbarState` |
+| Snackbar 与并发通知堆叠 | `SnackbarHost`、`SnackbarState`、`ToastStack`、`PostSnackbar` |
 
 ### 容器、导航、浮层与选择器
 
@@ -268,8 +274,8 @@ func main() {
 | 页面过渡与路由历史导航 | `PageTransition`、`AnimatedContent`、`RouterView`、`HistoryButtons`、`Link` |
 | 滑动指示器、胶囊与多文档 Tabs | `PrimaryTabs`、`SecondaryTabs`、`PillTabs`、`SegmentedTabs`、`TabStrip`（`DocumentTab`） |
 | Carousel（Hero / MultiBrowse / Uncontained） | `Carousel` |
-| 对话框与底部抽屉 | `AlertDialog`、`FullScreenDialog`、`BottomSheet` |
-| 菜单 | `DropdownMenu`、`MenuButton`、`ContextMenu` |
+| 对话框、气泡与抽屉 | `AlertDialog`、`ConfirmDialog`、`PromptDialog`、`FullScreenDialog`、`Popover`、`BottomSheet`、`SideSheet` |
+| 菜单、快捷键与全局中枢 | `DropdownMenu`、`MenuButton`、`ContextMenu`、`Kbd`、`FormatKeyChord`、`CommandPalette`、`FindBar` |
 | 日期与时间选择器 | `DatePicker`、`DateRangePicker`、`TimePicker` |
 | 桌面外壳、工具栏与 Adaptive 布局 | `AppShell`（`TopBarAcross`、`SidebarToTop`）、`WindowTitleBar`、`WindowController`、`ActionToolbar`、`StatusBar`、`WindowSizeClass`、`WindowSizeClassForWidth`、`WindowSizeClassOf`、`ContentSizeClassOf`、`AdaptiveScaffold`、`ListDetailPane`、`SupportingPane`、`BentoGrid`、`BentoSpan` |
 | 零膨胀矢量图标子包（`symbols`） | 252 个圆角 24×24 图标（`symbols.Home`、`symbols.PlayArrow`、`symbols.Pause`、`symbols.Settings`、`symbols.Terminal` 等）、`symbols.Custom`、`symbols.CustomEvenOdd` |

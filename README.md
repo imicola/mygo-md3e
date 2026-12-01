@@ -146,6 +146,12 @@ Key conventions:
 ├── combobox.go        # Combobox (strict draft isolation/blur rollback), Autocomplete & TokenField (Query/snapshot OnChanged)
 ├── disclosure.go      # Collapsible & Accordion (SingleOpen, focus evacuation, AccessHidden & theme ReduceMotion fallback)
 ├── form.go            # Form (>=600/<600 responsive layout & Dirty bar), FormField & SettingsGroup
+├── popover.go         # Popover (ui.PopoverBase wrapper, per-instance host key, nested exit cascade & L2 Flip motion)
+├── sidesheet.go       # SideSheet (Standard SplitSecond inline resizing with Modal L3 auto-downgrade & focus return)
+├── kbd.go             # KeyChord, FormatKeyChord & non-interactive Kbd shortcut cap
+├── commandpalette.go  # CommandPalette (per-window stack, 4-key stable sort, rune-level RichText highlights)
+├── findbar.go         # FindBar (isolated ui.FindBar wrapper, CaseSensitive/Regex validation & Replace row)
+├── toast.go           # ToastStack (3-visible stack, RTL/physical corner anchors, semantic contrast) & PostSnackbar adapter
 ├── loading.go …       # Feedback & progress: LoadingIndicator, Linear/Circular/Wavy Progress, Badge, Tooltip, Snackbar
 ├── card.go …          # Containers, navigation & overlays: Card, Divider, List, NavBar/Rail/Drawer, Tabs, Carousel, Dialog, Sheet, Menu
 ├── datepicker.go      # DatePicker (Docked / Modal) & DateRangePicker
@@ -246,7 +252,7 @@ Dependencies are strictly acyclic: `tokens` -> `motion` -> `shape` -> root `md3e
 | Tags, Status & Avatar | `Tag`, `StatusPill`, `Avatar`, `SemanticTone` |
 | Skeleton, EmptyState & Banner | `Skeleton`, `EmptyState`, `Banner` |
 | Tooltip | `PlainTooltip`, `RichTooltip` |
-| Snackbar | `SnackbarHost`, `SnackbarState` |
+| Snackbar & Concurrent Toasts | `SnackbarHost`, `SnackbarState`, `ToastStack`, `PostSnackbar` |
 
 ### Containers, Navigation, Overlays & Pickers
 
@@ -268,8 +274,8 @@ Dependencies are strictly acyclic: `tokens` -> `motion` -> `shape` -> root `md3e
 | Page Transition & Routing | `PageTransition`, `AnimatedContent`, `RouterView`, `HistoryButtons`, `Link` |
 | Sliding-Indicator, Pill & Document Tabs | `PrimaryTabs`, `SecondaryTabs`, `PillTabs`, `SegmentedTabs`, `TabStrip` (`DocumentTab`) |
 | Carousel (Hero / MultiBrowse / Uncontained) | `Carousel` |
-| Dialogs & BottomSheet | `AlertDialog`, `FullScreenDialog`, `BottomSheet` |
-| Menus | `DropdownMenu`, `MenuButton`, `ContextMenu` |
+| Dialogs, Popovers & Sheets | `AlertDialog`, `ConfirmDialog`, `PromptDialog`, `FullScreenDialog`, `Popover`, `BottomSheet`, `SideSheet` |
+| Menus & Command Hub | `DropdownMenu`, `MenuButton`, `ContextMenu`, `Kbd`, `FormatKeyChord`, `CommandPalette`, `FindBar` |
 | Date & Time Pickers | `DatePicker`, `DateRangePicker`, `TimePicker` |
 | Desktop Shell, Toolbars & Adaptive Layouts | `AppShell` (`TopBarAcross`, `SidebarToTop`), `WindowTitleBar`, `WindowController`, `ActionToolbar`, `StatusBar`, `WindowSizeClass`, `WindowSizeClassForWidth`, `WindowSizeClassOf`, `ContentSizeClassOf`, `AdaptiveScaffold`, `ListDetailPane`, `SupportingPane`, `BentoGrid`, `BentoSpan` |
 | Zero-Bloat Vector Symbols (`symbols`) | 252 rounded 24×24 icons (`symbols.Home`, `symbols.PlayArrow`, `symbols.Pause`, `symbols.Settings`, `symbols.Terminal`, …), `symbols.Custom`, `symbols.CustomEvenOdd` |

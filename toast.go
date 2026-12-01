@@ -291,6 +291,7 @@ func resolveToastCorner(corner ui.Anchor, rtl bool) (atTop bool, align ui.Align)
 }
 
 func resolveToastColors(th *Theme, cs tokens.ColorScheme, kind string) (bg, ink, subInk, actionInk ui.Color) {
+	hc := th.Contrast == tokens.ContrastHigh
 	switch kind {
 	case "error":
 		bg = cs.ErrorContainer
@@ -302,22 +303,42 @@ func resolveToastColors(th *Theme, cs tokens.ColorScheme, kind string) (bg, ink,
 			actionInk = ui.RGB(0xB3, 0x26, 0x1E)
 		}
 	case "success":
-		bg = cs.TertiaryContainer
-		ink = cs.OnTertiaryContainer
-		actionInk = cs.Tertiary
-		if bg.A == 0 {
-			bg = ui.RGB(0xE8, 0xF5, 0xE9)
-			ink = ui.RGB(0x1B, 0x5E, 0x20)
-			actionInk = ui.RGB(0x2E, 0x7D, 0x32)
+		switch {
+		case th.Dark && hc:
+			bg = ui.RGB(0xC2, 0xF0, 0xCC)
+			ink = ui.RGB(0x05, 0x26, 0x10)
+			actionInk = ink
+		case th.Dark:
+			bg = ui.RGB(0x1B, 0x3A, 0x26)
+			ink = ui.RGB(0xCE, 0xEA, 0xD6)
+			actionInk = ui.RGB(0x81, 0xC9, 0x95)
+		case hc:
+			bg = ui.RGB(0x0E, 0x52, 0x27)
+			ink = ui.RGB(0xFF, 0xFF, 0xFF)
+			actionInk = ink
+		default:
+			bg = ui.RGB(0xE6, 0xF4, 0xEA)
+			ink = ui.RGB(0x0D, 0x5B, 0x29)
+			actionInk = ui.RGB(0x13, 0x73, 0x33)
 		}
 	case "warning":
-		bg = cs.SecondaryContainer
-		ink = cs.OnSecondaryContainer
-		actionInk = cs.Secondary
-		if bg.A == 0 {
-			bg = ui.RGB(0xFF, 0xF3, 0xE0)
-			ink = ui.RGB(0x4E, 0x2A, 0x00)
-			actionInk = ui.RGB(0x8D, 0x4E, 0x00)
+		switch {
+		case th.Dark && hc:
+			bg = ui.RGB(0xFF, 0xE5, 0x99)
+			ink = ui.RGB(0x28, 0x17, 0x00)
+			actionInk = ink
+		case th.Dark:
+			bg = ui.RGB(0x3E, 0x2D, 0x12)
+			ink = ui.RGB(0xFD, 0xE2, 0x93)
+			actionInk = ui.RGB(0xFC, 0xC9, 0x34)
+		case hc:
+			bg = ui.RGB(0x66, 0x3C, 0x00)
+			ink = ui.RGB(0xFF, 0xFF, 0xFF)
+			actionInk = ink
+		default:
+			bg = ui.RGB(0xFE, 0xF3, 0xC7)
+			ink = ui.RGB(0x5A, 0x38, 0x00)
+			actionInk = ui.RGB(0x8A, 0x53, 0x00)
 		}
 	default:
 		bg = cs.InverseSurface
@@ -335,9 +356,16 @@ func resolveToastColors(th *Theme, cs tokens.ColorScheme, kind string) (bg, ink,
 			}
 		}
 	}
-	if actionInk.A == 0 {
+	minRatio := 4.5
+	if hc {
+		minRatio = 7.0
+	}
+	if actionInk.A == 0 || tokens.ContrastRatio(actionInk, bg) < minRatio {
 		actionInk = ink
 	}
 	subInk = ink.Alpha(0.84)
+	if hc {
+		subInk = ink
+	}
 	return bg, ink, subInk, actionInk
 }

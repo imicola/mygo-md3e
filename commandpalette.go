@@ -376,7 +376,7 @@ func CommandPalette(c *ui.Context, open *bool, commands []Command, opts ...Palet
 						MinWidth(0).
 						MinHeight(0)
 					scroll.Children(func() {
-						listCol := ui.Column(c).FillWidth().Padding(6, 0, 8, 0).Gap(2).Role(ui.RoleListBox)
+						listCol := ui.Column(c).FillWidth().Padding(8, 8, 8, 8).Gap(2).Role(ui.RoleListBox)
 						listCol.Children(func() {
 							if len(entries) == 0 {
 								empty := ui.Row(c).FillWidth().Padding(24, 16, 24, 16).Justify(ui.Center)
@@ -511,7 +511,6 @@ func buildPaletteRow(c *ui.Context, th *Theme, entry *paletteEntry, isActive, re
 	row := ui.ButtonBase(c.Key(entry.key)).
 		FillWidth().
 		Padding(8, 12).
-		Margin(0, 8, 0, 8).
 		Radius(10).
 		MinHeight(40).
 		DimDisabled(false).
@@ -547,16 +546,17 @@ func buildPaletteRow(c *ui.Context, th *Theme, entry *paletteEntry, isActive, re
 		})
 	}
 
-	hiInk := cs.Primary
 	hiBg := cs.PrimaryContainer
+	hiInk := cs.OnPrimaryContainer
 	if hiBg.A == 0 {
 		hiBg = cs.Primary.Alpha(0.18)
+		hiInk = cs.Primary
+	} else if hiInk.A == 0 {
+		hiInk = cs.OnSurface
 	}
 	if entry.disabled {
 		hiInk = ink
 		hiBg = ui.Transparent
-	} else if isActive && cs.OnPrimaryContainer.A > 0 {
-		hiInk = cs.OnPrimaryContainer
 	}
 
 	row.Children(func() {

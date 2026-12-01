@@ -158,19 +158,19 @@ flowchart LR
 
 ### P1：完整桌面应用交互骨架 — 第二波 & 第三波 + 旗舰标杆收官
 
-#### M21 — 命令中枢、辅助浮层与并发通知闭环
+#### M21 — 命令中枢、辅助浮层与并发通知闭环（已完成）
 > **目标**：补齐键盘优先全局命令、可调宽自适应侧滑检查器、页内查找替换与多通知堆叠。
 
-- [ ] **M21.1 `Popover` 与 `SideSheet`**
-  - `Popover`（桥接 `ui.PopoverBase`，固定零尺寸宿主 key、`Placement` 锚点连接、`AttachedOrigin`+`Flip` 完整进退场、单裁判关闭与焦点安全归还）；
-  - `SideSheet`（`SideSheetStandard` 复用锁版上游 `ui.Split` + `SplitSecond()` + `SplitLimits()` 占真实宽度，空间不足 `ContentMin + 柄 + MinWidth` 自动降级为 `SideSheetModal` 且保留用户偏好宽度与正文状态）。
-- [ ] **M21.2 `CommandPalette`、`Kbd` 与 `FindBar`**
-  - `Kbd`（按平台输出 `⌘`/`⌥` 或 `Ctrl`/`Alt` 与完整读屏名，菜单/Tooltip/搜索框共用显示格式且不重复注册热键）；
-  - `CommandPalette`（`Cmd/Ctrl+K`：多级命令树深入/Escape 逐级回退、稳定评分排序、rune 级匹配高亮、最近执行记录、`Run` 在关层后单次触发、窗口级数据无全局 map）；
-  - `FindBar`（桥接 `ui.FindBar`，活动文档独占安装、外部大小写/正则/替换及异步 revision 防过期、`ReplaceAll` 单次撤销事务）。
-- [ ] **M21.3 并发通知堆叠与确认弹窗**
-  - 新增 `ToastStack`（桥接 `ui.ToastViewportBase`/`ToastBase`，最多并发 3 条、角落可配、悬停暂停、后台继续计时、不抢编辑焦点）与 `PostSnackbar` 适配器（保留现有 `SnackbarHost` FIFO 行为 100% 兼容）；
-  - 新增 `ConfirmDialog` / `PromptDialog`（薄封装 `AlertDialog`，输入存草稿，取消不改原值）。
+- [x] **M21.1 `Popover` 与 `SideSheet`**（提交 `f0e77ce` & `c0c2098`）
+  - `Popover`（桥接 `ui.PopoverBase`，固定零尺寸宿主与每实例 `overlayHostKey`、可选 `Placement` 锚点连接、`AttachedOrigin`+`Flip` 与 L2 `180ms O / 130ms I` 进退场、全局所有权传播放大嵌套 `AlertDialog -> Popover -> Select` 的同帧/逐层 Escape 收起与焦点安全归还）；
+  - `SideSheet`（`SideSheetStandard` 复用锁版上游 `ui.Split` + `SplitSecond()` + `SplitGap(4)` + `SplitReset(320)` + `SplitLimits()` 与统一 `drawSplitDragHandle(gap)` 占真实宽度，闭态绝不挂载 `ui.Split` 以防拦截光标与 Tab；空间不足 `ContentMin + 4 + MinWidth` 或 `600 DIP` 自动降级为 `SideSheetModal` 且保留用户 `*Width`、正文滚动/选择状态，并在关闭及切换时恢复 `DataTable` / `VirtualList` / `TextField` 焦点）。
+- [x] **M21.2 `CommandPalette`、`Kbd` 与 `FindBar`**（提交 `1252d45` & `e630e06`）
+  - `Kbd` / `FormatKeyChord`（按平台输出 Darwin `⌘`/`⌥`/`⇧`/`⌃`/`↩`/`⎋`/`⌫`/`⌦`/`⇥` 或通用 `Ctrl`/`Alt`/`Shift`/`Win`/`Super` 与完整读屏名，`MenuItem`/`SearchOptions`/`PlainTooltipOptions` 通过兼容字段 `ShortcutChord` 共用展示且绝不重复注册热键）；
+  - `CommandPalette`（`Cmd/Ctrl+K`：每窗口 `ui.Local` 零全局状态、L3 模态、多级 `Children` 命令树深入/Escape 逐级退栈恢复上一级查询与选中项、Prefix > Contiguity > Recent > ID 四级稳定排序、`unicode.ToLower` 1:1 rune 级 `ui.RichText` 高亮、禁用与禁用父组拦截、先关层与 `Recent`/`OnRun` 记账后单次触发 `Run`）；
+  - `FindBar`（孤立宿主桥接 `ui.FindBar`，闭态零挂载免争 `Cmd+G`/`F3`，打开自动聚焦全选与关闭即时还焦；外部 `CaseSensitive` (`Aa`)、`Regex` (`.*`) 与紧凑 `Replacement` 行，`regexp.Compile` 非法模式清零命中、`RoleAlert` 告警并禁用替换，`Enter`/`Cmd+Ctrl+Enter` 单发/全量替换支持单一原子撤销）。
+- [x] **M21.3 并发通知堆叠与确认弹窗**（提交 `2fc4778`）
+  - 新增 `ToastStack`（桥接 `ui.ToastViewportBase`/`ToastBase`，最多并发 3 条与溢出排队、逻辑 RTL 镜像 vs 显式物理 Corner 锁定、Hover/FocusWithin 暂停、隐藏/后台倒计时、同 ID 替换、空域点击穿透、与模态/编辑器不抢焦共存、180ms O / 130ms I 动效与语义高对比配色）与 `PostSnackbar` 适配器（完整保留既有 `SnackbarHost` FIFO 行为）；
+  - 重构 `dialog.go` 共享 `buildAlertDialogOn` 引擎并新增 `ConfirmDialog`（默认 `"Confirm"`/`"Cancel"`、可选 `Destructive` 危险色主按钮）与 `PromptDialog`（`ui.Local` 隔离草稿、Validate 失败阻止关闭并高亮错误、Cancel/Escape/Scrim 不改写原 `*value`、Enter 与 Confirm 校验提交）。
 
 ---
 

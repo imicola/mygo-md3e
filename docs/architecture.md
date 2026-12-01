@@ -74,6 +74,12 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── combobox.go             # M20.2b: Combobox（草稿隔离与失焦回滚）、Autocomplete（自由提交）与 TokenField（Query/切片快照）
 ├── disclosure.go           # M20.3a: Collapsible & Accordion（SingleOpen、焦点撤离、AccessHidden 与主题级静态 ReduceMotion 分支）
 ├── form.go                 # M20.3b: Form（>=600/<600 同键响应式重构与 Dirty 事务条）、FormField & SettingsGroup
+├── popover.go              # M21.1a: Popover（ui.PopoverBase 桥接、每实例宿主键、嵌套退出传播与 L2 Flip 动效）
+├── sidesheet.go            # M21.1b: SideSheet（Standard SplitSecond 响应式降级 L3 Modal、宽幅保留与焦点归还）
+├── kbd.go                  # M21.2a: KeyChord、FormatKeyChord 与非交互 Kbd 键帽（不注册重复热键）
+├── commandpalette.go       # M21.2a: CommandPalette（窗口隔离栈、四级排序、rune 级 RichText 高亮、叶子单次执行）
+├── findbar.go              # M21.2b: FindBar（孤立 ui.FindBar 包装、Aa/.* 正则校验与 Replace 紧凑替换行）
+├── toast.go                # M21.3: ToastStack（3 条并发上限、物理/RTL 锚点与语义高对比色）与 PostSnackbar 适配器
 ├── loading.go              # M6: LoadingIndicator（连续多边形 Morph 加载器）
 ├── progress.go             # M6: Linear/Circular & LinearWavy/CircularWavy ProgressIndicator
 ├── badge.go                # M6: Badge & BadgedBox
@@ -168,6 +174,13 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── disclosure_test.go      # M20.3a: Collapsible/Accordion SingleOpen、焦点撤离、AccessHidden、ReduceMotion 零帧与 RTL 测试
 ├── form_test.go            # M20.3b: 9 类控件 FormField 继承/错误清零/ReadOnly 恢复、800->420->800 单编辑器留存与事务条测试
 ├── m20_visual_board_test.go # M20: 核心表单与高频输入亮/暗/高对比 × 桌面/窄屏视觉画板导出（受环境变量门控）
+├── popover_test.go         # M21.1a: Popover 定位/Flip/RTL、嵌套 AlertDialog->Popover->Select 层级 Escape 与同帧关闭测试
+├── sidesheet_test.go       # M21.1b: SideSheet Standard SplitSecond/拖拽限制、闭态不挡 Tab/光标、降级保态与焦点归还测试
+├── commandpalette_test.go  # M21.2a: Kbd 跨平台格式/接入、CommandPalette 四级排序、CJK rune 高亮、退栈与多窗口隔离测试
+├── findbar_test.go         # M21.2b: FindBar 多文档隔离、打开聚焦全选/关闭还焦、异步 revision 过期防护与单步 ReplaceAll 撤销测试
+├── toast_test.go           # M21.3: ToastStack 3 条上限/溢出/Hover+Focus 暂停/后台到期/Undo/RTL 物理锚点与 PostSnackbar 测试
+├── confirm_dialog_test.go  # M21.3: ConfirmDialog 危险态/回调隔离与 PromptDialog 草稿隔离/Validate/160ms Curve I 关键帧测试
+├── m21_visual_board_test.go # M21: Workspace（SideSheet+FindBar+Kbd+ToastStack）、CommandPalette 与 PromptDialog 视觉画板导出
 ├── golden_test.go          # 纯几何 Golden 视觉基线测试（testdata/）
 └── examples/
     ├── m2-demo/            # M2: 独立可运行的令牌/动效/形状预览模块
