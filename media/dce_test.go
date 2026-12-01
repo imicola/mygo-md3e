@@ -44,9 +44,9 @@ func TestZeroBloatDeadCodeElimination(t *testing.T) {
 		}
 
 		outBin := filepath.Join(dir, name+".bin")
-		cmd := exec.Command("go", "build", "-mod=readonly", "-o", outBin, ".")
+		cmd := exec.Command("go", "build", "-mod=readonly", "-buildvcs=false", "-o", outBin, ".")
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off", "GOPROXY=off")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("go build %s failed: %v\n%s", name, err, string(out))
 		}

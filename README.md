@@ -193,7 +193,7 @@ Key conventions:
     └── m2-demo/       # Standalone M1–M2 tokens/motion/shape preview module
 ```
 
-Dependencies are strictly acyclic: `tokens` -> `motion` -> `shape` -> root `md3e` -> opt-in `media` / `charts` / `codeview` -> `docview`, and `symbols` depends only on `github.com/egoist/mygo/ui` + stdlib (`tokens`/`motion`/`shape`/`symbols` never import `md3e`, and root `md3e` never imports `media/`, `charts/`, `codeview/`, `docview/`, `ui/netimage`, `ui/video`, `ui/chart`, `ui/markdown`, or `ui/editor`).
+The root `md3e` package builds on `tokens`, `motion`, `shape`, and `internal/mdicon`. The opt-in packages `media`, `charts`, `codeview`, and `docview` build on `md3e`. Within those extensions, `docview` uses `codeview` for syntax styling, and `docview` and `media` use individual icons from `symbols`. The root package has no dependency on the extensions or on `ui/netimage`, `ui/video`, `ui/chart`, `ui/markdown`, or `ui/editor`. `symbols` depends only on `github.com/egoist/mygo/ui` and the standard library.
 
 ---
 

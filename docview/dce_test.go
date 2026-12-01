@@ -42,9 +42,9 @@ func TestZeroBloatDeadCodeElimination(t *testing.T) {
 		}
 
 		outBin := filepath.Join(dir, name+".bin")
-		cmd := exec.Command("go", "build", "-mod=readonly", "-o", outBin, ".")
+		cmd := exec.Command("go", "build", "-mod=readonly", "-buildvcs=false", "-o", outBin, ".")
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off", "GOPROXY=off")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("go build %s failed: %v\n%s", name, err, string(out))
 		}
@@ -111,6 +111,38 @@ func main() {
 	} {
 		if strings.Contains(markdownOnlyNM, forbidden) {
 			t.Fatalf("docview.Markdown-only binary linked forbidden symbol/package %q", forbidden)
+		}
+	}
+
+	outlineOnlyNM := buildAndInspectNM("outline_only", `package main
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/imicola/mygo-md3e/docview"
+)
+
+func main() {
+	var state docview.State
+	tt := ui.NewTester(func(c *ui.Context) {
+		docview.Outline(c, &state, docview.OutlineOptions{
+			Items: []docview.OutlineItem{{Title: "Hello", Slug: "hello", Level: 1}},
+		})
+	}, 240, 180)
+	tt.Frame()
+}
+`)
+	if !strings.Contains(outlineOnlyNM, "github.com/imicola/mygo-md3e/docview.Outline\n") {
+		t.Fatal("outline-only fixture must link docview.Outline")
+	}
+	for _, forbidden := range []string{
+		"github.com/egoist/mygo/ui/editor.View",
+		"github.com/egoist/mygo/ui/editor.DiffView",
+		"github.com/imicola/mygo-md3e/symbols.",
+		"github.com/imicola/mygo-md3e/media.",
+		"github.com/imicola/mygo-md3e/charts.",
+	} {
+		if strings.Contains(outlineOnlyNM, forbidden) {
+			t.Fatalf("docview.Outline-only binary linked forbidden symbol/package %q", forbidden)
 		}
 	}
 }

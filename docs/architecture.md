@@ -209,14 +209,14 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 
 1. **严格单向依赖**：
    - `tokens` 仅依赖 Go 标准库 + `github.com/egoist/mygo/ui`（仅使用 `ui.Color` 类型或与 `ui.RGB`/`RGBA` 互转，不依赖布局/引擎）。
-   - `motion` 仅依赖 `tokens` 与 `github.com/egoist/mygo/ui`（`Animation`、`SpringOptions`、`Preferences`）。
+   - `motion` 仅依赖 Go 标准库与 `github.com/egoist/mygo/ui`（`Animation`、`SpringOptions`、`Preferences`）。
    - `shape` 仅依赖 `github.com/egoist/mygo/ui`（`Path`、`Painter`、`Rect`、`Point`）。
    - `symbols` 仅依赖 Go 标准库与 `github.com/egoist/mygo/ui`（`Path`、`Painter`、`Rect`、`Color`），不导入 `md3e`，其 `(*Symbol).Draw` 方法值签名与 `md3e.IconDraw` 完全一致。
    - `md3e`（根包）整合 `tokens`、`motion`、`shape`、`internal/mdicon` 与 `github.com/egoist/mygo/ui`；**严禁导入** `media`、`charts`、`codeview`、`docview`、`ui/netimage`、`ui/video`、`ui/chart`、`ui/markdown` 或 `ui/editor`。
    - `media`（扩展媒体子包）单向构建于 `md3e`、`tokens`、`motion`、`shape`、`symbols`、`github.com/egoist/mygo/ui`、`ui/netimage` 与 `ui/video` 之上，各功能块无包级 `init()`，确保仅使用 `NetImage` 时不链接 `ui/video`，仅使用根包 `md3e.Button`/`md3e.Image` 时零引入 `media/`。
    - `charts`（扩展图表子包）单向构建于 `md3e`、`tokens`、`motion`、`github.com/egoist/mygo/ui` 与 `github.com/egoist/mygo/ui/chart` 之上，不导入 `symbols/` 或 `media/`，零 `init()` 注册表，确保仅使用根包 `md3e.Button` 时零引入 `charts/` 与 `ui/chart`，且仅使用 `AreaSparkline`/`RingBuffer` 时不链接 `BarChart`/`DonutChart`。
    - `codeview`（代码编辑器主题桥接）单向构建于 `md3e`、`tokens`、`github.com/egoist/mygo/ui` 与 `github.com/egoist/mygo/ui/editor` 之上，零包级 `init()`；仅调用 `codeview.ThemeFromMD3E` 时不链接 `editor.View`/`editor.DiffView` 重渲染路径。
-   - `docview`（文档与 Markdown 子包）单向构建于 `md3e`、`tokens`、`motion`、`shape`、`codeview`、`github.com/egoist/mygo/ui` 与 `ui/markdown` 之上，不导入 `symbols/`、`media/` 或 `charts/`，零包级 `init()`；`Outline`/`State` 路径不拉入 `editor.View`/`editor.DiffView`，且仅使用根包 `md3e.Button` 时零引入 `docview/`、`codeview/` 与 `ui/markdown`。
+   - `docview`（文档与 Markdown 子包）单向依赖 `md3e`、`tokens`、`motion`、`codeview`、`symbols` 与上游 `ui`、`ui/editor`、`ui/markdown`。`Callout` 与 `CodeBlock` 按图标引用 `symbols`。DCE 测试验证单用 `Outline`/`State` 时裁掉 `symbols`、`editor.View`、`editor.DiffView`、`media` 与 `charts`，单用根包 `md3e.Button` 时裁掉 `docview`、`codeview` 与 `ui/markdown`。
    - **禁止循环依赖**：`tokens`、`motion`、`shape`、`symbols` 不得导入根包 `md3e`、`media`、`charts`、`codeview` 或 `docview`；`md3e` 不得导入任何业务扩展子包（如 `media`、`charts`、`codeview`、`docview`）。
 2. **零 `init()` 注册表**：任何包不得在 `init()` 中构造大对象或注册全量组件表，确保用户应用只链接实际调用的组件（遵循 MyGo“按需付费”原则）。
 

@@ -193,7 +193,7 @@ func main() {
     └── m2-demo/       # M1–M2 令牌/动效/形状独立演示模块
 ```
 
-包依赖严格保持单向：`tokens` → `motion` → `shape` → 根包 `md3e` → 按需子包 `media` / `charts` / `codeview` → `docview`，`symbols` 仅依赖 `github.com/egoist/mygo/ui` 与标准库（底层子包绝不导入 `md3e`，根包绝不导入 `media/`、`charts/`、`codeview/`、`docview/`、`ui/netimage`、`ui/video`、`ui/chart`、`ui/markdown` 或 `ui/editor`）。
+根包 `md3e` 基于 `tokens`、`motion`、`shape` 与 `internal/mdicon`。按需扩展 `media`、`charts`、`codeview` 和 `docview` 均在根包之上。`docview` 复用 `codeview` 的语法着色，`docview` 与 `media` 按图标引用 `symbols`。根包与这些扩展及上游 `ui/netimage`、`ui/video`、`ui/chart`、`ui/markdown`、`ui/editor` 保持隔离。`symbols` 仅依赖 `github.com/egoist/mygo/ui` 与标准库。
 
 ---
 
