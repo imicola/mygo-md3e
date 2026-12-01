@@ -142,15 +142,17 @@ func registerChildOverlayOpen(c *ui.Context, open *bool) {
 		return
 	}
 	exitingOverlayMu.Lock()
-	defer exitingOverlayMu.Unlock()
 	for i := range exitingOverlaySlots {
 		if exitingOverlaySlots[i].srv == srv {
-			if n := len(exitingOverlaySlots[i].owners); n > 0 {
-				exitingOverlaySlots[i].owners[n-1].add(open)
+			for _, owner := range exitingOverlaySlots[i].owners {
+				if owner != nil {
+					owner.add(open)
+				}
 			}
-			return
+			break
 		}
 	}
+	exitingOverlayMu.Unlock()
 }
 
 func withExitingOverlay(c *ui.Context, exiting bool, fn func()) {
