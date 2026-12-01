@@ -227,6 +227,23 @@ func animateEffect(c *ui.Context, el ui.Element, th *Theme, key any, target floa
 	return el.AnimateTo(key, target, th.Animation(token))
 }
 
+type rippleDrawConfig struct {
+	ink            ui.Color
+	radii          [4]float32
+	focusRingCol   ui.Color
+	focusRingW     float32
+	thReduceMotion bool
+	disabled       bool
+	dragged        bool
+	withRipple     bool
+	clip           func(ui.Rect) (ui.Rect, [4]float32)
+	customPath     func(ui.Rect) *ui.Path
+	poly           *shape.RoundedPolygon
+	inset          float32
+	focusStyle     FocusRingStyle
+	focusHalo      ui.Color
+}
+
 type rippleState struct {
 	waves          []rippleWave
 	pointerHeld    bool
@@ -237,6 +254,10 @@ type rippleState struct {
 
 	focusHandle *ui.Handle
 	srv         ui.Services
+
+	observeDisabled bool
+	observeFn       func(ui.InputEvent)
+	drawCfg         rippleDrawConfig
 
 	halo     haloFadeState
 	clipPath ui.Path
@@ -446,6 +467,23 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 		focusRingW = 3
 	}
 	const focusRingOff = float32(2)
+	st.observeDisabled = disabled
+	st.drawCfg = rippleDrawConfig{
+		ink:            ink,
+		radii:          radii,
+		focusRingCol:   focusRingCol,
+		focusRingW:     focusRingW,
+		thReduceMotion: thReduceMotion,
+		disabled:       disabled,
+		dragged:        dragged,
+		withRipple:     withRipple,
+		clip:           clip,
+		customPath:     customPath,
+		poly:           poly,
+		inset:          inset,
+		focusStyle:     focusStyle,
+		focusHalo:      focusHalo,
+	}
 	if withRipple {
 		if c != nil && !disabled {
 			if st.focusHandle == nil {
@@ -453,42 +491,45 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 			}
 			el.Bind(st.focusHandle)
 		}
-		el.ObserveInput(func(ev ui.InputEvent) {
-			if disabled {
-				return
+		if st.observeFn == nil {
+			st.observeFn = func(ev ui.InputEvent) {
+				if st.observeDisabled {
+					return
+				}
+				switch ev.Kind {
+				case ui.InputPointerDown:
+					if ev.Button == 0 && st.srv != (ui.Services{}) && st.focusHandle != nil {
+						recordFocusTrigger(st.srv, st.focusHandle)
+					}
+				case ui.InputKeyDown:
+					if (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) && !ev.Repeat && st.srv != (ui.Services{}) && st.focusHandle != nil {
+						recordFocusTrigger(st.srv, st.focusHandle)
+					}
+				}
+				if !st.allowWaves {
+					return
+				}
+				switch ev.Kind {
+				case ui.InputPointerDown:
+					if ev.Button == 0 {
+						st.startWave(ev.X, ev.Y, false, ev.Time)
+					}
+				case ui.InputPointerUp:
+					if ev.Button == 0 {
+						st.releaseWaves(false, ev.Time)
+					}
+				case ui.InputKeyDown:
+					if (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) && !ev.Repeat {
+						st.startWave(0, 0, true, ev.Time)
+					}
+				case ui.InputKeyUp:
+					if ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace {
+						st.releaseWaves(true, ev.Time)
+					}
+				}
 			}
-			switch ev.Kind {
-			case ui.InputPointerDown:
-				if ev.Button == 0 && st.srv != (ui.Services{}) && st.focusHandle != nil {
-					recordFocusTrigger(st.srv, st.focusHandle)
-				}
-			case ui.InputKeyDown:
-				if (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) && !ev.Repeat && st.srv != (ui.Services{}) && st.focusHandle != nil {
-					recordFocusTrigger(st.srv, st.focusHandle)
-				}
-			}
-			if !st.allowWaves {
-				return
-			}
-			switch ev.Kind {
-			case ui.InputPointerDown:
-				if ev.Button == 0 {
-					st.startWave(ev.X, ev.Y, false, ev.Time)
-				}
-			case ui.InputPointerUp:
-				if ev.Button == 0 {
-					st.releaseWaves(false, ev.Time)
-				}
-			case ui.InputKeyDown:
-				if (ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace) && !ev.Repeat {
-					st.startWave(0, 0, true, ev.Time)
-				}
-			case ui.InputKeyUp:
-				if ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace {
-					st.releaseWaves(true, ev.Time)
-				}
-			}
-		})
+		}
+		el.ObserveInput(st.observeFn)
 	} else if !opt.Disabled {
 		// StateLayer-only surfaces still need pointer-press capture without allocating
 		// an ObserveInput closure or setting hoverBuilt.
@@ -499,7 +540,8 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 		if !el.Valid() || r.W <= 0 || r.H <= 0 {
 			return
 		}
-		if disabled || el.IsDisabled() {
+		cfg := &st.drawCfg
+		if cfg.disabled || el.IsDisabled() {
 			st.clearTransient()
 			st.halo.reset()
 			if st.hoverHook != nil {
@@ -508,7 +550,7 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 			return
 		}
 
-		reduceMotion := thReduceMotion || p.Preferences().ReduceMotion
+		reduceMotion := cfg.thReduceMotion || p.Preferences().ReduceMotion
 		now := p.Now()
 		hovered := el.Hovered()
 		visible := rectIntersects(r, p.Visible())
@@ -521,7 +563,7 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 			recordFocusTrigger(st.srv, st.focusHandle)
 		}
 
-		if withRipple {
+		if cfg.withRipple {
 			if pressed {
 				st.sawPressedTrue = true
 			} else if st.pointerHeld && (st.sawPressedTrue || !hovered) {
@@ -536,22 +578,22 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 		// The ripple itself is the pressed feedback; adding the 10% pressed layer on
 		// top would double it. Keep the pressed layer for keyboard, StateLayer-only,
 		// and ReduceMotion feedback where no wave spreads.
-		targetAlpha := resolveStateLayerTarget(false, dragged, pressed || st.pointerHeld, !withRipple || reduceMotion, focused, hovered)
+		targetAlpha := resolveStateLayerTarget(false, cfg.dragged, pressed || st.pointerHeld, !cfg.withRipple || reduceMotion, focused, hovered)
 		layerAlpha, minRem := st.halo.step(targetAlpha, now, reduceMotion)
 
-		box, boxRadii := r, radii
-		if clip != nil {
-			box, boxRadii = clip(r)
+		box, boxRadii := r, cfg.radii
+		if cfg.clip != nil {
+			box, boxRadii = cfg.clip(r)
 		}
-		clipRect := insetRect(box, inset)
-		clipRadii := insetRadii(boxRadii, inset)
+		clipRect := insetRect(box, cfg.inset)
+		clipRadii := insetRadii(boxRadii, cfg.inset)
 		if clipRect.W <= 0 || clipRect.H <= 0 || !rectIntersects(clipRect, p.Visible()) {
 			return
 		}
 
 		var stackWaves [maxActiveRipples]evaluatedWave
 		wavesToDraw := stackWaves[:0]
-		if withRipple && !reduceMotion && len(st.waves) > 0 {
+		if cfg.withRipple && !reduceMotion && len(st.waves) > 0 {
 			kept := st.waves[:0]
 			for i := range st.waves {
 				w := st.waves[i]
@@ -576,7 +618,7 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 		if minRem > 0 {
 			requestPaintStep(p, minRem)
 		}
-		drawFocusRing := focused && focusStyle != FocusRingNone && focusRingCol.A > 0
+		drawFocusRing := focused && cfg.focusStyle != FocusRingNone && cfg.focusRingCol.A > 0
 		if layerAlpha <= 0.001 && len(wavesToDraw) == 0 && !drawFocusRing {
 			return
 		}
@@ -584,7 +626,7 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 		if layerAlpha > 0.001 || len(wavesToDraw) > 0 {
 			paintBody := func(polyPath *ui.Path) {
 				if layerAlpha > 0.001 {
-					layerInk := ink.Alpha(layerAlpha)
+					layerInk := cfg.ink.Alpha(layerAlpha)
 					if polyPath != nil {
 						p.FillPath(polyPath, layerInk)
 					} else {
@@ -592,17 +634,17 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 					}
 				}
 
-				st.paintWaves(p, clipRect, ink, wavesToDraw)
+				st.paintWaves(p, clipRect, cfg.ink, wavesToDraw)
 			}
 
-			if customPath != nil {
-				if path := customPath(clipRect); path != nil {
+			if cfg.customPath != nil {
+				if path := cfg.customPath(clipRect); path != nil {
 					p.ClipPath(path, func() {
 						paintBody(path)
 					})
 				}
-			} else if poly != nil {
-				path := poly.WriteTo(&st.clipPath, clipRect)
+			} else if cfg.poly != nil {
+				path := cfg.poly.WriteTo(&st.clipPath, clipRect)
 				p.ClipPath(path, func() {
 					paintBody(path)
 				})
@@ -614,7 +656,7 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 		}
 
 		if drawFocusRing && box.W > 0 && box.H > 0 {
-			paintShapeFocusRing(p, &st.clipPath, box, boxRadii, customPath, poly, focusStyle, focusRingCol, focusHalo, focusRingOff, focusRingW)
+			paintShapeFocusRing(p, &st.clipPath, box, boxRadii, cfg.customPath, cfg.poly, cfg.focusStyle, cfg.focusRingCol, cfg.focusHalo, focusRingOff, cfg.focusRingW)
 		}
 	})
 

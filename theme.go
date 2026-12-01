@@ -795,7 +795,25 @@ func cachedColorScheme(seed ui.Color, dark bool, variant tokens.Variant, contras
 	return cs
 }
 
+func recordFastLookup(uiWP weak.Pointer[ui.Theme], th *Theme) {
+	if th == nil {
+		return
+	}
+	entry := &themeLookupWeakEntry{
+		uiWP: uiWP,
+		thWP: weak.Make(th),
+	}
+	if prev := lookupFastPrimary.Swap(entry); prev != nil && prev.uiWP != uiWP {
+		lookupFastSecondary.Store(prev)
+	}
+}
+
 func registerScopedTheme(resolved Theme, tracked *Theme) *ui.Theme {
+	uiPtr, _ := registerScopedThemeAndTracked(resolved, tracked)
+	return uiPtr
+}
+
+func registerScopedThemeAndTracked(resolved Theme, tracked *Theme) (*ui.Theme, *Theme) {
 	spec := sanitizeTheme(resolved)
 
 	themeRegMu.Lock()
@@ -804,7 +822,8 @@ func registerScopedTheme(resolved Theme, tracked *Theme) *ui.Theme {
 	if e, ok := themeBySpec[spec]; ok {
 		if existing := e.wp.Value(); existing != nil {
 			if cached, ok := themeByUI[e.wp]; ok && cached.id == e.id && cached.theme != nil {
-				return existing
+				recordFastLookup(e.wp, cached.theme)
+				return existing, cached.theme
 			}
 		}
 		delete(themeBySpec, spec)
@@ -817,10 +836,12 @@ func registerScopedTheme(resolved Theme, tracked *Theme) *ui.Theme {
 	if tracked != nil {
 		stored = *tracked
 	}
+	storedPtr := &stored
 	themeSeq++
 	id := themeSeq
 	themeBySpec[spec] = scopedThemeEntry{wp: wp, id: id}
-	themeByUI[wp] = scopedThemeEntry{theme: &stored, spec: spec, id: id}
+	themeByUI[wp] = scopedThemeEntry{theme: storedPtr, spec: spec, id: id}
+	recordFastLookup(wp, storedPtr)
 
 	// All float fields in spec are sanitized (finite and non-NaN), so O(1)
 	// direct key deletion with generation checks cleanly reclaims stale entries.
@@ -835,13 +856,43 @@ func registerScopedTheme(resolved Theme, tracked *Theme) *ui.Theme {
 		}
 	}, scopedUIKey{wp: wp, id: id})
 
-	return uiPtr
+	return uiPtr, storedPtr
 }
+
+type themeLookupWeakEntry struct {
+	uiWP weak.Pointer[ui.Theme]
+	thWP weak.Pointer[Theme]
+}
+
+type themeScopeWeakEntry struct {
+	inWP     weak.Pointer[Theme]
+	inSnap   Theme
+	rawPrefs ui.Preferences
+	uiWP     weak.Pointer[ui.Theme]
+}
+
+var (
+	lookupFastPrimary       atomic.Pointer[themeLookupWeakEntry]
+	lookupFastSecondary     atomic.Pointer[themeLookupWeakEntry]
+	themeScopeFastPrimary   atomic.Pointer[themeScopeWeakEntry]
+	themeScopeFastSecondary atomic.Pointer[themeScopeWeakEntry]
+)
 
 func lookupScopedTheme(uiT *ui.Theme) (*Theme, bool) {
 	if uiT == nil {
 		return nil, false
 	}
+	if e := lookupFastPrimary.Load(); e != nil && e.uiWP.Value() == uiT {
+		if th := e.thWP.Value(); th != nil {
+			return th, true
+		}
+	}
+	if e := lookupFastSecondary.Load(); e != nil && e.uiWP.Value() == uiT {
+		if th := e.thWP.Value(); th != nil {
+			return th, true
+		}
+	}
+
 	wp := weak.Make(uiT)
 	themeRegMu.RLock()
 	e, ok := themeByUI[wp]
@@ -849,6 +900,7 @@ func lookupScopedTheme(uiT *ui.Theme) (*Theme, bool) {
 	if !ok || e.theme == nil {
 		return nil, false
 	}
+	recordFastLookup(wp, e.theme)
 	return e.theme, true
 }
 
@@ -860,6 +912,7 @@ func registerThemeAlias(uiT *ui.Theme, th *Theme) {
 	themeRegMu.RLock()
 	if e, ok := themeByUI[wp]; ok && e.theme == th {
 		themeRegMu.RUnlock()
+		recordFastLookup(wp, th)
 		return
 	}
 	themeRegMu.RUnlock()
@@ -868,15 +921,18 @@ func registerThemeAlias(uiT *ui.Theme, th *Theme) {
 	defer themeRegMu.Unlock()
 	if e, ok := themeByUI[wp]; ok {
 		if e.theme == th {
+			recordFastLookup(wp, th)
 			return
 		}
 		e.theme = th
 		themeByUI[wp] = e
+		recordFastLookup(wp, th)
 		return
 	}
 	themeSeq++
 	id := themeSeq
 	themeByUI[wp] = scopedThemeEntry{theme: th, id: id}
+	recordFastLookup(wp, th)
 	runtime.AddCleanup(uiT, func(k scopedUIKey) {
 		themeRegMu.Lock()
 		defer themeRegMu.Unlock()
@@ -972,8 +1028,35 @@ func ThemeScope(c *ui.Context, t *Theme, content func()) ui.Element {
 	if t == nil {
 		t = DefaultTheme(c)
 	}
-	resolved := t.resolvedValue(c.Preferences())
-	uiT := registerScopedTheme(resolved, &resolved)
+	prefs := c.Preferences()
+	var uiT *ui.Theme
+	if t.followed == nil {
+		if e := themeScopeFastPrimary.Load(); e != nil && e.rawPrefs == prefs && e.inWP.Value() == t && *t == e.inSnap {
+			uiT = e.uiWP.Value()
+		} else if e := themeScopeFastSecondary.Load(); e != nil && e.rawPrefs == prefs && e.inWP.Value() == t && *t == e.inSnap {
+			uiT = e.uiWP.Value()
+		}
+	}
+	if uiT == nil {
+		resolved := t.resolvedValue(prefs)
+		uiT, _ = registerScopedThemeAndTracked(resolved, nil)
+		if t.followed == nil {
+			// Guard against caching unsanitized NaN themes (where *t == inSnap fails).
+			snap := *t
+			if snap == *t {
+				inWP := weak.Make(t)
+				entry := &themeScopeWeakEntry{
+					inWP:     inWP,
+					inSnap:   snap,
+					rawPrefs: prefs,
+					uiWP:     weak.Make(uiT),
+				}
+				if prev := themeScopeFastPrimary.Swap(entry); prev != nil && prev.inWP != inWP {
+					themeScopeFastSecondary.Store(prev)
+				}
+			}
+		}
+	}
 
 	el := ui.Themed(c, uiT)
 	if content == nil {

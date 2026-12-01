@@ -311,6 +311,17 @@ func dataTableDefaultCellsStyle(th *Theme) ui.CellsStyle {
 	}
 }
 
+type dataTableHeaderOverlay struct {
+	state          *ui.ListState
+	uiCols         []ui.TableColumn
+	headerBg       ui.Color
+	primaryInk     ui.Color
+	userHeaderCell func(ui.Element, int)
+	disabled       bool
+	headerCellFn   func(ui.Element, int)
+	colDrawFns     []func(*ui.Painter, ui.Rect)
+}
+
 type dataTableTrack struct {
 	hasLayout          bool
 	lastSyncedLayout   ui.TableLayout
@@ -320,6 +331,14 @@ type dataTableTrack struct {
 	sortBeforeBuild    []ui.SortOrder
 	clickedRow         int
 	doubleClickedRow   int
+
+	cachedOrigUI   *ui.Theme
+	cachedTH       *Theme
+	cachedBg       ui.Color
+	cachedDisabled bool
+	cachedTableUI  *ui.Theme
+
+	headerOverlay dataTableHeaderOverlay
 }
 
 // DataTableCellText builds a single-line (or bounded-line) table cell text
@@ -440,6 +459,7 @@ func buildTableContainer(
 }
 
 func installTableHeaderCellOverlay(
+	track *dataTableTrack,
 	state *ui.ListState,
 	th *Theme,
 	uiCols []ui.TableColumn,
@@ -447,7 +467,7 @@ func installTableHeaderCellOverlay(
 	userHeaderCell func(ui.Element, int),
 	hasExternalState bool,
 	disabled bool,
-) func() {
+) func(ui.Element, int) {
 	headerBg := SurfaceColorForElevation(th, tokens.Level2)
 	if elevation >= tokens.Level2 {
 		headerBg = SurfaceColorForElevation(th, min(elevation+1, tokens.Level5))
@@ -456,25 +476,44 @@ func installTableHeaderCellOverlay(
 	if userHeaderCell == nil && hasExternalState {
 		userHeaderCell = prevHeaderCell
 	}
-	primaryInk := th.Colors.Primary
-	state.HeaderCell = func(cell ui.Element, col int) {
-		cell.Background(headerBg)
-		if !disabled && isTableSortColumnActive(state, uiCols, col) && primaryInk.A > 0 {
-			cell.DrawOver(func(p *ui.Painter, r ui.Rect) {
+	ov := &track.headerOverlay
+	ov.state = state
+	ov.uiCols = uiCols
+	ov.headerBg = headerBg
+	ov.primaryInk = th.Colors.Primary
+	ov.userHeaderCell = userHeaderCell
+	ov.disabled = disabled
+
+	if len(ov.colDrawFns) < len(uiCols) {
+		prevLen := len(ov.colDrawFns)
+		grown := make([]func(*ui.Painter, ui.Rect), len(uiCols))
+		copy(grown, ov.colDrawFns)
+		for i := prevLen; i < len(grown); i++ {
+			colIdx := i
+			grown[i] = func(p *ui.Painter, r ui.Rect) {
 				if r.W <= 0 || r.H <= 2 {
 					return
 				}
-				p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 2, W: r.W, H: 2}, primaryInk, 0)
-			})
+				_ = colIdx
+				p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 2, W: r.W, H: 2}, ov.primaryInk, 0)
+			}
 		}
-		if userHeaderCell != nil {
-			userHeaderCell(cell, col)
+		ov.colDrawFns = grown
+	}
+
+	if ov.headerCellFn == nil {
+		ov.headerCellFn = func(cell ui.Element, col int) {
+			cell.Background(ov.headerBg)
+			if !ov.disabled && isTableSortColumnActive(ov.state, ov.uiCols, col) && ov.primaryInk.A > 0 && col >= 0 && col < len(ov.colDrawFns) {
+				cell.DrawOver(ov.colDrawFns[col])
+			}
+			if ov.userHeaderCell != nil {
+				ov.userHeaderCell(cell, col)
+			}
 		}
 	}
-	if hasExternalState {
-		return func() { state.HeaderCell = prevHeaderCell }
-	}
-	return func() {}
+	state.HeaderCell = ov.headerCellFn
+	return prevHeaderCell
 }
 
 func isTableSortColumnActive(state *ui.ListState, uiCols []ui.TableColumn, col int) bool {
@@ -566,16 +605,18 @@ func DataTable(c *ui.Context, columns []DataTableColumn, count int, cell func(ro
 	}
 
 	root, disabled, containerBg := buildTableContainer(c, th, o.ShapeScale, o.Elevation, o.Hairline, o.Disabled)
-	tableTheme := buildDataTableUITheme(root, origUI, th, containerBg, disabled)
-	registerThemeAlias(tableTheme, th)
 
 	state := resolveDataTableState(root, th, o)
 	track := ui.Local(root, dataTableTrackKey{}, func() dataTableTrack { return dataTableTrack{} })
+	tableTheme := buildDataTableUITheme(root, track, origUI, th, containerBg, disabled)
+	registerThemeAlias(tableTheme, th)
 	syncTableLayoutIn(state, o.Layout, track)
 
 	uiCols := track.updateColumns(columns)
-	restoreHeaderCell := installTableHeaderCellOverlay(state, th, uiCols, o.Elevation, o.HeaderCell, o.State != nil, disabled)
-	defer restoreHeaderCell()
+	prevHeaderCell := installTableHeaderCellOverlay(track, state, th, uiCols, o.Elevation, o.HeaderCell, o.State != nil, disabled)
+	if o.State != nil {
+		defer func() { state.HeaderCell = prevHeaderCell }()
+	}
 
 	onRowClick := !disabled && o.OnRowClick != nil
 	onRowSubmit := !disabled && o.OnRowSubmit != nil
@@ -642,7 +683,14 @@ func dataTableRowHeight(d tokens.Density) float32 {
 	}
 }
 
-func buildDataTableUITheme(root ui.Element, origUI *ui.Theme, th *Theme, containerBg ui.Color, disabled bool) *ui.Theme {
+func buildDataTableUITheme(root ui.Element, track *dataTableTrack, origUI *ui.Theme, th *Theme, containerBg ui.Color, disabled bool) *ui.Theme {
+	if track != nil && track.cachedTableUI != nil &&
+		track.cachedOrigUI == origUI &&
+		track.cachedTH == th &&
+		track.cachedBg == containerBg &&
+		track.cachedDisabled == disabled {
+		return track.cachedTableUI
+	}
 	cs := th.Colors
 	selectedBg := cs.SecondaryContainer
 	selectedInk := cs.OnSecondaryContainer
@@ -681,6 +729,13 @@ func buildDataTableUITheme(root ui.Element, origUI *ui.Theme, th *Theme, contain
 	cached := ui.Local(root, dataTableThemeKey{}, func() ui.Theme { return ui.Theme{} })
 	if *cached != t {
 		*cached = t
+	}
+	if track != nil {
+		track.cachedOrigUI = origUI
+		track.cachedTH = th
+		track.cachedBg = containerBg
+		track.cachedDisabled = disabled
+		track.cachedTableUI = cached
 	}
 	return cached
 }

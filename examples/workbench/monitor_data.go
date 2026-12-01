@@ -573,13 +573,27 @@ func (m *monitorState) markFilterDirty() {
 	m.filterDirty = true
 }
 
+func (m *monitorState) matchesLastSignature() bool {
+	if !m.hasFilter || m.filterDirty {
+		return false
+	}
+	s, sb := m.activeSort()
+	return m.lastSig.mode == m.tableMode &&
+		m.lastSig.scaleIdx == m.scaleIdx &&
+		m.lastSig.query == m.query &&
+		m.lastSig.filterRoute == m.filterRoute &&
+		m.lastSig.filterDNS == m.filterDNS &&
+		m.lastSig.sort == *s &&
+		slices.Equal(m.lastSig.sortBy, *sb)
+}
+
 func (m *monitorState) ensureFiltered() {
 	target := m.targetCount()
 	m.ensureScale(target)
-	sig := m.currentSignature()
-	if m.hasFilter && !m.filterDirty && signaturesEqual(m.lastSig, sig) {
+	if m.matchesLastSignature() {
 		return
 	}
+	sig := m.currentSignature()
 	m.lastSig = sig
 	m.hasFilter = true
 	m.filterDirty = false

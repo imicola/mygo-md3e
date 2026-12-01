@@ -3,6 +3,7 @@ package md3e
 import (
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/imicola/mygo-md3e/shape"
@@ -263,4 +264,176 @@ func checkThemeCacheHeap(t *testing.T) {
 	if growth > 1_000_000 {
 		t.Errorf("theme churn retained %d more bytes after warming, want <= 1,000,000", growth)
 	}
+}
+
+func TestWarmedDrawZeroAllocations(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor, ThemeOptions{Dark: true, Density: tokens.DensityDesktop})
+
+	// 1. LoadingIndicator animating shape-morph draw loop (0 allocs per frame via Tester).
+	loadTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Padding(16).Children(func() {
+				LoadingIndicator(c.Key("bench-loading"), LoadingOptions{
+					Style: LoadingContained,
+					Size:  48,
+					Label: "Loading",
+				})
+			})
+		})
+	}, 100, 100)
+	for range 10 {
+		loadTT.Advance(16 * time.Millisecond)
+	}
+	if got := testing.AllocsPerRun(50, func() {
+		loadTT.Advance(16 * time.Millisecond)
+	}); got != 0 {
+		t.Fatalf("warmed LoadingIndicator paint frame allocated %v times, want 0", got)
+	}
+
+	// 2. LinearWavyProgress wavy cubic-bezier path generation across rotating phase ticks.
+	var paths progressPaths
+	rect := ui.Rect{X: 16, Y: 16, W: 240, H: 14}
+	phase := float32(0)
+	progressWavePath(&paths.active, 2, 160, rect.Y+rect.H/2, 3, phase, false, rect)
+	if got := testing.AllocsPerRun(50, func() {
+		phase += 0.1
+		progressWavePath(&paths.active, 2, 160, rect.Y+rect.H/2, 3, phase, false, rect)
+	}); got != 0 {
+		t.Fatalf("warmed progressWavePath allocated %v times, want 0", got)
+	}
+
+	// 3. Surface specular clip path + AttachStateLayer wave/halo state transitions & rounded clip path.
+	var specScratch ui.Path
+	surfRect := ui.Rect{X: 16, Y: 16, W: 180, H: 72}
+	surfRadii := [4]float32{16, 12, 16, 12}
+	writeRoundedRectPath(&specScratch, surfRect, surfRadii)
+	if got := testing.AllocsPerRun(50, func() {
+		writeRoundedRectPath(&specScratch, surfRect, surfRadii)
+	}); got != 0 {
+		t.Fatalf("warmed Surface/StateLayer rounded clip path allocated %v times, want 0", got)
+	}
+
+	var rippleSt rippleState
+	now := time.Unix(1000, 0)
+	rippleSt.halo.step(float32(tokens.StateHoverOpacity), now, false)
+	rippleSt.startWave(40, 24, false, now)
+	if got := testing.AllocsPerRun(50, func() {
+		now = now.Add(16 * time.Millisecond)
+		rippleSt.halo.step(float32(tokens.StateHoverOpacity), now, false)
+		w := rippleSt.waves[0]
+		evalRippleWave(&w, 40, 24, surfRect, now)
+	}); got != 0 {
+		t.Fatalf("warmed AttachStateLayer ramp + ripple wave eval allocated %v times, want 0", got)
+	}
+}
+
+func BenchmarkGridView100K(b *testing.B) {
+	th := ThemeFromSeed(DefaultSeedColor, ThemeOptions{Density: tokens.DensityDesktop})
+	const total = 100_000
+	gridState := ui.GridState{}
+	sel := 0
+	view := func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			GridView(c.Key("bench-grid"), total, 140, 72, func(i int) {
+				ui.Box(c).Fill().Padding(8).Children(func() {
+					Text(c, "Card", tokens.LabelMedium)
+				})
+			}, GridViewOptions{
+				State:    &gridState,
+				Selected: &sel,
+				Label:    "Grid benchmark",
+			}).Fill()
+		}).Fill()
+	}
+
+	b.Run("Steady", func(b *testing.B) {
+		tt := ui.NewTester(view, 760, 480)
+		warmPerformanceView(tt)
+		b.ReportAllocs()
+		for b.Loop() {
+			tt.Frame()
+		}
+	})
+
+	b.Run("Scroll", func(b *testing.B) {
+		tt := ui.NewTester(view, 760, 480)
+		warmPerformanceView(tt)
+		pos := 0
+		b.ReportAllocs()
+		for b.Loop() {
+			pos += 48
+			if pos >= total-64 {
+				pos = 0
+			}
+			gridState.ScrollTo(pos, ui.Start)
+			tt.Frame()
+		}
+	})
+}
+
+func BenchmarkOutlineTable(b *testing.B) {
+	th := ThemeFromSeed(DefaultSeedColor, ThemeOptions{Density: tokens.DensityDesktop})
+	cols := []DataTableColumn{
+		{ID: "name", Title: "Node", Width: 240},
+		{ID: "role", Title: "Kind", Width: 140},
+		{ID: "val", Title: "Count", Width: 120, Align: ui.End, Numeric: true},
+	}
+	roots := make([]int, 100)
+	for i := range roots {
+		roots[i] = i + 1
+	}
+	children := func(id int) []int {
+		if id <= 100 {
+			base := id * 1000
+			return []int{base + 1, base + 2, base + 3, base + 4, base + 5}
+		}
+		return nil
+	}
+	state := ui.OutlineState[int]{Generation: 1}
+	for i := 1; i <= 20; i++ {
+		state.Open.Add(i)
+	}
+	sel := 0
+	view := func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			OutlineTable(c.Key("bench-outline"), &state, cols, roots, children, func(id int, col int) {
+				switch col {
+				case 0:
+					DataTableCellText(c, "node")
+				case 1:
+					DataTableCellText(c, "item")
+				default:
+					DataTableCellText(c, "42", DataTableCellOptions{Numeric: true})
+				}
+			}, OutlineTableOptions[int]{
+				Selected:         &sel,
+				ShowIndentGuides: true,
+				Label:            "Outline benchmark",
+			}).Fill()
+		}).Fill()
+	}
+
+	b.Run("Steady", func(b *testing.B) {
+		tt := ui.NewTester(view, 760, 480)
+		warmPerformanceView(tt)
+		b.ReportAllocs()
+		for b.Loop() {
+			tt.Frame()
+		}
+	})
+
+	b.Run("Scroll", func(b *testing.B) {
+		tt := ui.NewTester(view, 760, 480)
+		warmPerformanceView(tt)
+		row := 0
+		b.ReportAllocs()
+		for b.Loop() {
+			row += 5
+			if row > 120 {
+				row = 0
+			}
+			state.List.ScrollTo(row, ui.Start)
+			tt.Frame()
+		}
+	})
 }

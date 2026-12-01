@@ -91,6 +91,18 @@ func attachHoverElevation(el ui.Element, th *Theme, baseLevel, hoverLevel tokens
 	attachElevatedSurfaceEffects(el, th, baseLevel, hoverLevel, radius, disabled, tokens.Level0)
 }
 
+type surfaceDrawKey struct{}
+
+type surfaceDrawState struct {
+	halo         haloFadeState
+	baseSpec     tokens.ElevationSpec
+	hoverSpec    tokens.ElevationSpec
+	shadowCol    ui.Color
+	rad          float32
+	thReduce     bool
+	wantSpecular bool
+}
+
 func attachElevatedSurfaceEffects(el ui.Element, th *Theme, baseLevel, hoverLevel tokens.ElevationLevel, radius float32, disabled bool, specularLevel tokens.ElevationLevel) {
 	wantHover := hoverLevel > baseLevel && !disabled
 	wantSpecular := !disabled && hasTopSpecularReflection(th, specularLevel)
@@ -105,27 +117,32 @@ func attachElevatedSurfaceEffects(el ui.Element, th *Theme, baseLevel, hoverLeve
 		attachTopSpecular(el, th, specularLevel, [4]float32{rad, rad, rad, rad})
 		return
 	}
-	st := localHaloFade(el, animChan7)
+	st := ui.Local(el, surfaceDrawKey{}, func() surfaceDrawState {
+		return surfaceDrawState{}
+	})
 	if st == nil {
 		if wantSpecular {
 			attachTopSpecular(el, th, specularLevel, [4]float32{rad, rad, rad, rad})
 		}
 		return
 	}
-	baseSpec := baseLevel.Spec()
-	hoverSpec := hoverLevel.Spec()
 	shadowCol := th.Colors.Shadow
 	if shadowCol.A == 0 {
 		shadowCol = ui.RGB(0, 0, 0)
 	}
-	thReduce := th.ReduceMotion
+	st.baseSpec = baseLevel.Spec()
+	st.hoverSpec = hoverLevel.Spec()
+	st.shadowCol = shadowCol
+	st.rad = rad
+	st.thReduce = th.ReduceMotion
+	st.wantSpecular = wantSpecular
 
 	el.Draw(func(p *ui.Painter, r ui.Rect) {
 		if !isPositiveFiniteF32(r.W) || !isPositiveFiniteF32(r.H) {
 			return
 		}
-		if wantSpecular {
-			p.Clip(r, rad, func() {
+		if st.wantSpecular {
+			p.Clip(r, st.rad, func() {
 				paintTopSpecularStrip(p, r)
 			})
 		}
@@ -133,7 +150,7 @@ func attachElevatedSurfaceEffects(el ui.Element, th *Theme, baseLevel, hoverLeve
 			return
 		}
 		if el.IsDisabled() {
-			st.reset()
+			st.halo.reset()
 			return
 		}
 		if !rectIntersects(r, p.Visible()) {
@@ -143,14 +160,14 @@ func attachElevatedSurfaceEffects(el ui.Element, th *Theme, baseLevel, hoverLeve
 		if el.Hovered() && !el.Pressed() {
 			target = 1
 		}
-		t, rem := st.stepUnit(target, p.Now(), thReduce || p.Preferences().ReduceMotion)
+		t, rem := st.halo.stepUnit(target, p.Now(), st.thReduce || p.Preferences().ReduceMotion)
 		if rem > 0 {
 			requestPaintStep(p, rem)
 		}
 		if t <= 0.005 {
 			return
 		}
-		paintHoverElevationDelta(p, r, rad, shadowCol, baseSpec, hoverSpec, t)
+		paintHoverElevationDelta(p, r, st.rad, st.shadowCol, st.baseSpec, st.hoverSpec, t)
 	})
 }
 

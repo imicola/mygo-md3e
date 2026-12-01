@@ -157,8 +157,6 @@ func OutlineTable[K comparable](
 	}
 
 	root, disabled, containerBg := buildTableContainer(c, th, o.ShapeScale, o.Elevation, o.Hairline, o.Disabled)
-	tableTheme := buildDataTableUITheme(root, origUI, th, containerBg, disabled)
-	registerThemeAlias(tableTheme, th)
 
 	hasExternalState := state != nil
 	if state == nil {
@@ -221,11 +219,15 @@ func OutlineTable[K comparable](
 	}
 
 	track := ui.Local(root, outlineTrackKey{}, func() dataTableTrack { return dataTableTrack{} })
+	tableTheme := buildDataTableUITheme(root, track, origUI, th, containerBg, disabled)
+	registerThemeAlias(tableTheme, th)
 	syncTableLayoutIn(&state.List, o.Layout, track)
 	uiCols := track.updateColumns(columns)
 
-	restoreHeaderCell := installTableHeaderCellOverlay(&state.List, th, uiCols, o.Elevation, o.HeaderCell, hasExternalState, disabled)
-	defer restoreHeaderCell()
+	prevHeaderCell := installTableHeaderCellOverlay(track, &state.List, th, uiCols, o.Elevation, o.HeaderCell, hasExternalState, disabled)
+	if hasExternalState {
+		defer func() { state.List.HeaderCell = prevHeaderCell }()
+	}
 
 	prevPrefix := state.Prefix
 	prevIndent := state.Indent
