@@ -210,6 +210,9 @@ func VirtualList(c *ui.Context, count int, row func(r ui.ListRow), opts ...Virtu
 				if o.Label != "" {
 					listEl.Label(o.Label)
 				}
+				if !disabled && listEl.Focused() {
+					recordFocusTrigger(c.Services(), &state.Handle)
+				}
 
 				clickedRow, doubleClickedRow := -1, -1
 				listEl.Rows(func(r ui.ListRow) {

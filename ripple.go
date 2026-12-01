@@ -301,6 +301,19 @@ func focusedTriggerHandle(c *ui.Context) *ui.Handle {
 	return h
 }
 
+type trackedFocusHandleKey struct{}
+
+func trackFocusHandle(c *ui.Context, el ui.Element, focused bool) {
+	if c == nil || !el.Valid() {
+		return
+	}
+	h := ui.Local(el, trackedFocusHandleKey{}, func() ui.Handle { return ui.Handle{} })
+	el.Bind(h)
+	if focused {
+		recordFocusTrigger(c.Services(), h)
+	}
+}
+
 const (
 	rippleExpandDuration  = 220 * time.Millisecond
 	rippleFadeInDuration  = 50 * time.Millisecond

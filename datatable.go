@@ -576,6 +576,9 @@ func DataTable(c *ui.Context, columns []DataTableColumn, count int, cell func(ro
 				if o.Label != "" {
 					tableEl.Label(o.Label)
 				}
+				if !disabled && tableEl.Focused() {
+					recordFocusTrigger(c.Services(), &state.Handle)
+				}
 
 				tableChanged := tableEl.Changed()
 				dispatchDataTablePostBuild(

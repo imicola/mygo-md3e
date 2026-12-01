@@ -329,6 +329,9 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 	})
 
 	focused := input.Focused()
+	if !disabled {
+		trackFocusHandle(c, input, focused)
+	}
 	floated := false
 	if o.Label != "" {
 		floated = focused || *value != "" || input.Composing()

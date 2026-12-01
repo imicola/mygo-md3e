@@ -446,7 +446,7 @@ func ListDetailPane(c *ui.Context, list func(), detail func(), opts ...ListDetai
 		hoverSt := localHaloFade(sp, animChan0)
 		dragSt := localHaloFade(sp, animChan1)
 		sp.Fill().SplitReset(defaultVal).DrawOver(func(p *ui.Painter, r ui.Rect) {
-			drawSplitDragHandle(p, sp, r, *firstRect, rtl, th, handleCol, hoverSt, dragSt)
+			drawSplitDragHandle(p, sp, r, *firstRect, 1, rtl, th, handleCol, hoverSt, dragSt)
 		})
 	})
 	return root
@@ -568,7 +568,7 @@ func SupportingPane(c *ui.Context, main func(), supporting func(), opts ...Suppo
 		hoverSt := localHaloFade(sp, animChan0)
 		dragSt := localHaloFade(sp, animChan1)
 		sp.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			drawSplitDragHandle(p, sp, r, *firstRect, rtl, th, handleCol, hoverSt, dragSt)
+			drawSplitDragHandle(p, sp, r, *firstRect, 1, rtl, th, handleCol, hoverSt, dragSt)
 		})
 	})
 	return root
@@ -585,16 +585,15 @@ func paneHandleColor(th *Theme) ui.Color {
 	return cs.OnSurfaceVariant.Alpha(0.45)
 }
 
-func drawSplitDragHandle(p *ui.Painter, sp ui.Element, splitR, firstR ui.Rect, rtl bool, th *Theme, col ui.Color, hoverSt, dragSt *haloFadeState) {
+func drawSplitDragHandle(p *ui.Painter, sp ui.Element, splitR, firstR ui.Rect, gap float32, rtl bool, th *Theme, col ui.Color, hoverSt, dragSt *haloFadeState) {
 	if !isPositiveFiniteF32(splitR.W) || !isPositiveFiniteF32(splitR.H) ||
 		!isPositiveFiniteF32(firstR.W) || col.A == 0 {
 		return
 	}
-	// ui.Split inserts a 1 DIP divider seam between the two panes; offset by
-	// +0.5 DIP (LTR) or -0.5 DIP (RTL) so the handle sits dead-center on it.
-	seamX := firstR.X + firstR.W + 0.5
+	halfGap := max(float32(0), gap) * 0.5
+	seamX := firstR.X + firstR.W + halfGap
 	if rtl {
-		seamX = firstR.X - 0.5
+		seamX = firstR.X - halfGap
 	}
 	if seamX <= splitR.X+2 || seamX >= splitR.X+splitR.W-2 {
 		return
