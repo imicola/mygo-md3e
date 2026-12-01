@@ -54,6 +54,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── surface.go              # M3/M9/M17: 无框 Tonal Surface、Elevation 阴影、暗色 E2/E3 顶部反射 (PaintTopSpecular)、高对比 1.5 DIP 边界与 Backdrop
 ├── typography.go           # M3/M9: Text、TextWith、TabularNums、ApplyTypeStyle 与 TypeStyleOf 排版辅助
 ├── choreography.go         # M18: 零 init() 动效编排底座（O/I/S 曲线、paintRamp、presence+epoch 模态宿主、anchoredTransition、staggerDelay）
+├── window_scope.go         # 以 ui.Services 绑定同步构建作用域，供外壳、表单和浮层复用
 ├── ripple.go               # M3/M18: StateLayer 状态层（paintRamp 140ms/180ms O，零树重建）与 Expressive Ripple（220ms O / 120ms I）
 ├── button.go               # M4: Expressive Button (Filled/Tonal/Elevated/Outlined/Text × XS-XL)
 ├── iconbutton.go           # M4: IconButton & ToggleIconButton（Round/Square 变形）
@@ -246,6 +247,7 @@ MyGo 的 `ui.Context` 本身携带有 `*ui.Theme`（通过 `c.Theme()` 读取、
 3. **Key 处理警示**：
    - 组合组件内部创建子元素或使用 `ui.Local` / `ui.*Base` 时，不得覆盖外层传入的 `c.Key(...)` 语义！
    - 正确做法：外层通过 `c.Key(k)` 传递给组合组件最外层根元素；内部每个固定子槽位使用自身稳定位置或子级明确 key（如 `c.Key("arrow")`），绝不在外层未消费 key 时抢先创建辅助兄弟节点偷走 `c.Key(...)`。
+   - 外壳尺寸、表单校验和浮层退出作用域通过 `ui.Services` 绑定到当前窗口，在槽位回调返回时撤回。不同窗口的同步构建可以交错，每个窗口独立按嵌套顺序查找和撤回。
 4. **通用视觉基础设施复用**：
    - 所有容器背景、圆角、阴影及 tonal elevation 通过 `surface.go` 的统一原语绘制，禁止在各组件中硬编码阴影参数或散落写死色值。
    - 所有交互组件的 Hover / Focus / Pressed 状态层叠加及 Ripple 波纹通过 `ripple.go` 与 `choreography.go` 的统一原语（`AttachStateLayer` / `AttachRipple`、`paintRamp` 140ms/180ms `O` 曲线与自收敛节拍）在 `DrawOver` 局部驱动，纯 Hover 零树重建。

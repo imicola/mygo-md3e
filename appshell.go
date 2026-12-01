@@ -1,10 +1,6 @@
 package md3e
 
-import (
-	"sync"
-
-	"github.com/egoist/mygo/ui"
-)
+import "github.com/egoist/mygo/ui"
 
 // ShellLayout selects the high-level chrome arrangement of AppShell on
 // Medium and Expanded viewports.
@@ -49,11 +45,9 @@ type (
 )
 
 type shellScopeEntry struct {
-	srv               ui.Services
 	vibrancy          bool
 	titleOverVibrancy bool
 	compact           bool
-	sidebarToTop      bool
 	navReported       bool
 	navWidth          float32
 	titleLeftTrim     float32
@@ -62,55 +56,22 @@ type shellScopeEntry struct {
 	hasTitleBarAvailW bool
 }
 
-var (
-	shellScopeMu sync.Mutex
-	shellScopes  []shellScopeEntry
-)
-
-func pushShellScope(entry shellScopeEntry) func() {
-	shellScopeMu.Lock()
-	shellScopes = append(shellScopes, entry)
-	shellScopeMu.Unlock()
-	return func() {
-		shellScopeMu.Lock()
-		if n := len(shellScopes); n > 0 {
-			shellScopes = shellScopes[:n-1]
-		}
-		shellScopeMu.Unlock()
-	}
-}
-
-func findShellScopeLocked(srv ui.Services) *shellScopeEntry {
-	for i := len(shellScopes) - 1; i >= 0; i-- {
-		if shellScopes[i].srv == srv {
-			return &shellScopes[i]
-		}
-	}
-	return nil
-}
+var shellScopes windowBuildScopes[shellScopeEntry]
 
 func inShellVibrancy(c *ui.Context) bool {
 	if c == nil {
 		return false
 	}
-	srv := c.Services()
-	shellScopeMu.Lock()
-	s := findShellScopeLocked(srv)
-	v := s != nil && s.vibrancy
-	shellScopeMu.Unlock()
-	return v
+	s, _ := shellScopes.current(c.Services())
+	return s.vibrancy
 }
 
 func inAppShellCompact(c *ui.Context) bool {
 	if c == nil {
 		return false
 	}
-	srv := c.Services()
-	shellScopeMu.Lock()
-	s := findShellScopeLocked(srv)
-	v := s != nil && s.compact
-	shellScopeMu.Unlock()
-	return v
+	s, _ := shellScopes.current(c.Services())
+	return s.compact
 }
 
 func reportShellNavWidth(c *ui.Context, w float32) {
@@ -121,12 +82,13 @@ func reportShellNavWidth(c *ui.Context, w float32) {
 	if srv == (ui.Services{}) {
 		return
 	}
-	shellScopeMu.Lock()
-	if s := findShellScopeLocked(srv); s != nil {
+	shellScopes.mu.Lock()
+	if i := shellScopes.indexLocked(srv); i >= 0 {
+		s := &shellScopes.entries[i].value
 		s.navReported = true
 		s.navWidth = w
 	}
-	shellScopeMu.Unlock()
+	shellScopes.mu.Unlock()
 }
 
 func resolveShellTitleChrome(c *ui.Context, left, right, winW float32) (vibrantTitle bool, adjLeft, adjRight, availW float32) {
@@ -138,8 +100,7 @@ func resolveShellTitleChrome(c *ui.Context, left, right, winW float32) (vibrantT
 	if srv == (ui.Services{}) {
 		return false, adjLeft, adjRight, availW
 	}
-	shellScopeMu.Lock()
-	if s := findShellScopeLocked(srv); s != nil {
+	if s, ok := shellScopes.current(srv); ok {
 		vibrantTitle = s.vibrancy && s.titleOverVibrancy
 		adjLeft = max(0, left-s.titleLeftTrim)
 		adjRight = max(0, right-s.titleRightTrim)
@@ -147,7 +108,6 @@ func resolveShellTitleChrome(c *ui.Context, left, right, winW float32) (vibrantT
 			availW = s.titleBarAvailW
 		}
 	}
-	shellScopeMu.Unlock()
 	return vibrantTitle, adjLeft, adjRight, availW
 }
 
@@ -215,31 +175,17 @@ func AppShell(c *ui.Context, content func(), opts ...AppShellOptions) ui.Element
 		if class != WindowCompact {
 			sideNav = func() (float32, bool) {
 				srv := c.Services()
-				pop := pushShellScope(shellScopeEntry{
-					srv:          srv,
-					vibrancy:     vibrancy,
-					sidebarToTop: o.Layout == SidebarToTop,
-				})
+				shellScopes.push(srv, shellScopeEntry{vibrancy: vibrancy})
+				defer shellScopes.pop(srv)
 				o.Navigation()
-				shellScopeMu.Lock()
-				var w float32
-				var ok bool
-				if n := len(shellScopes); n > 0 && shellScopes[n-1].srv == srv {
-					w = shellScopes[n-1].navWidth
-					ok = shellScopes[n-1].navReported
-				}
-				shellScopeMu.Unlock()
-				pop()
-				return w, ok
+				s, _ := shellScopes.current(srv)
+				return s.navWidth, s.navReported
 			}
 		} else {
 			bottomNav = func() {
-				pop := pushShellScope(shellScopeEntry{
-					srv:      c.Services(),
-					vibrancy: vibrancy,
-					compact:  true,
-				})
-				defer pop()
+				srv := c.Services()
+				shellScopes.push(srv, shellScopeEntry{vibrancy: vibrancy, compact: true})
+				defer shellScopes.pop(srv)
 				o.Navigation()
 			}
 		}
@@ -347,7 +293,7 @@ func buildShellLayoutCore(c *ui.Context, o shellLayoutCoreOptions) ui.Element {
 			if !reported {
 				builtW := liveNavW
 				navSlot.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-					if r.W > 0 && absF32(r.W-builtW) > 0.5 {
+					if navSlot.Valid() && isPositiveFiniteF32(r.W) && absF32(r.W-builtW) > 0.5 {
 						*lastNavW = r.W
 						srv.Invalidate()
 					}
@@ -379,8 +325,7 @@ func buildShellLayoutCore(c *ui.Context, o shellLayoutCoreOptions) ui.Element {
 				titleSlot.ColumnStart(1).ColumnSpan(2)
 			}
 			titleSlot.Children(func() {
-				pop := pushShellScope(shellScopeEntry{
-					srv:               srv,
+				shellScopes.push(srv, shellScopeEntry{
 					vibrancy:          o.vibrancy,
 					titleOverVibrancy: o.vibrancy && (o.layout == TopBarAcross || o.sideNavigation == nil),
 					titleLeftTrim:     trimLeft,
@@ -388,7 +333,7 @@ func buildShellLayoutCore(c *ui.Context, o shellLayoutCoreOptions) ui.Element {
 					titleBarAvailW:    titleAvailW,
 					hasTitleBarAvailW: true,
 				})
-				defer pop()
+				defer shellScopes.pop(srv)
 				o.titleBar()
 			})
 		}

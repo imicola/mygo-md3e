@@ -321,6 +321,117 @@ type presenceFrame struct {
 	epoch   uint64
 }
 
+type overlayChildTracker struct {
+	childOpens []*bool
+}
+
+func (t *overlayChildTracker) reset() {
+	clear(t.childOpens)
+	t.childOpens = t.childOpens[:0]
+}
+
+func (t *overlayChildTracker) add(open *bool) {
+	if open == nil {
+		return
+	}
+	for _, existing := range t.childOpens {
+		if existing == open {
+			return
+		}
+	}
+	t.childOpens = append(t.childOpens, open)
+}
+
+func (t *overlayChildTracker) clearAll() {
+	for _, open := range t.childOpens {
+		if open != nil && *open {
+			*open = false
+		}
+	}
+	t.reset()
+}
+
+type overlayBuildScope struct {
+	owner   *overlayChildTracker
+	exiting bool
+}
+
+var overlayScopes windowBuildScopes[overlayBuildScope]
+
+func withOverlayOwner(c *ui.Context, tracker *overlayChildTracker, exiting bool, fn func()) {
+	if c == nil {
+		fn()
+		return
+	}
+	srv := c.Services()
+	if srv == (ui.Services{}) {
+		fn()
+		return
+	}
+	if exiting {
+		withExitingOverlay(c, true, fn)
+		return
+	}
+	if tracker == nil {
+		fn()
+		return
+	}
+	tracker.reset()
+	overlayScopes.push(srv, overlayBuildScope{owner: tracker})
+	defer overlayScopes.pop(srv)
+	fn()
+}
+
+func registerChildOverlayOpen(c *ui.Context, open *bool) {
+	if c == nil || open == nil {
+		return
+	}
+	srv := c.Services()
+	if srv == (ui.Services{}) {
+		return
+	}
+	overlayScopes.mu.Lock()
+	defer overlayScopes.mu.Unlock()
+	for _, entry := range overlayScopes.entries {
+		if entry.services == srv && entry.value.owner != nil {
+			entry.value.owner.add(open)
+		}
+	}
+}
+
+func withExitingOverlay(c *ui.Context, exiting bool, fn func()) {
+	if !exiting || c == nil {
+		fn()
+		return
+	}
+	srv := c.Services()
+	if srv == (ui.Services{}) {
+		fn()
+		return
+	}
+	overlayScopes.push(srv, overlayBuildScope{exiting: true})
+	defer overlayScopes.pop(srv)
+	fn()
+}
+
+func inExitingOverlay(c *ui.Context) bool {
+	if c == nil {
+		return false
+	}
+	srv := c.Services()
+	if srv == (ui.Services{}) {
+		return false
+	}
+	overlayScopes.mu.Lock()
+	defer overlayScopes.mu.Unlock()
+	for _, entry := range overlayScopes.entries {
+		if entry.services == srv && entry.value.exiting {
+			return true
+		}
+	}
+	return false
+}
+
 // presence manages the four-phase lifecycle (hidden, entering, open, exiting)
 // of an L3 modal overlay with an epoch counter for mid-exit reopen protection,
 // immediate child-overlay cleanup, immediate trigger focus restoration via

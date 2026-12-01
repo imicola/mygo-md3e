@@ -484,6 +484,53 @@ func TestAppShellLayoutSwitchZoomTitleBarSafeInsetsAndVibrancy(t *testing.T) {
 	}
 }
 
+func TestAppShellScopesStayWithTheirWindowAcrossOverlappingBuilds(t *testing.T) {
+	var otherServices ui.Services
+	var otherCompact bool
+	other := ui.NewTester(func(c *ui.Context) {
+		otherServices = c.Services()
+		otherCompact = inAppShellCompact(c)
+		ui.Box(c)
+	}, 420, 240)
+	other.Frame()
+
+	var otherScopeActive bool
+	t.Cleanup(func() {
+		if otherScopeActive {
+			shellScopes.pop(otherServices)
+		}
+	})
+	var firstContentWidth float32
+	var measured bool
+	primary := ui.NewTester(func(c *ui.Context) {
+		AppShell(c, func() {
+			if !measured {
+				firstContentWidth, measured = scopedContentWidth(c)
+			}
+			ui.Box(c).Fill()
+		}, AppShellOptions{
+			Navigation: func() {
+				ui.Box(c).Width(192).FillHeight()
+				reportShellNavWidth(c, 192)
+				if !otherScopeActive {
+					// Leave the other window's build scope active while the
+					// primary window completes its navigation and content.
+					shellScopes.push(otherServices, shellScopeEntry{compact: true})
+					otherScopeActive = true
+				}
+			},
+		})
+	}, 900, 400)
+	primary.Frame()
+	if !measured || firstContentWidth != 708 {
+		t.Errorf("first content width=%g (measured=%t), want 708", firstContentWidth, measured)
+	}
+	other.Frame()
+	if !otherCompact {
+		t.Error("completing the primary build removed the other window's scope")
+	}
+}
+
 func TestNavigationSidebarProjectionsTypeSelectInsertAndFocus(t *testing.T) {
 	th := ThemeFromSeed(DefaultSeedColor, ThemeOptions{
 		Density:      tokens.DensityDesktop,

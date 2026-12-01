@@ -1,192 +1,12 @@
 package md3e
 
 import (
-	"sync"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/internal/mdicon"
 	"github.com/imicola/mygo-md3e/motion"
 	"github.com/imicola/mygo-md3e/tokens"
 )
-
-type overlayChildTracker struct {
-	childOpens []*bool
-}
-
-func (t *overlayChildTracker) reset() {
-	clear(t.childOpens)
-	t.childOpens = t.childOpens[:0]
-}
-
-func (t *overlayChildTracker) add(open *bool) {
-	if open == nil {
-		return
-	}
-	for _, existing := range t.childOpens {
-		if existing == open {
-			return
-		}
-	}
-	t.childOpens = append(t.childOpens, open)
-}
-
-func (t *overlayChildTracker) clearAll() {
-	for _, open := range t.childOpens {
-		if open != nil && *open {
-			*open = false
-		}
-	}
-	t.reset()
-}
-
-type exitingOverlaySlot struct {
-	srv    ui.Services
-	depth  int
-	owners []*overlayChildTracker
-}
-
-var (
-	exitingOverlayMu    sync.Mutex
-	exitingOverlaySlots [16]exitingOverlaySlot
-)
-
-func adjustExitingOverlayDepth(srv ui.Services, delta int) {
-	exitingOverlayMu.Lock()
-	defer exitingOverlayMu.Unlock()
-	for i := range exitingOverlaySlots {
-		if exitingOverlaySlots[i].srv == srv {
-			exitingOverlaySlots[i].depth += delta
-			if exitingOverlaySlots[i].depth <= 0 && len(exitingOverlaySlots[i].owners) == 0 {
-				exitingOverlaySlots[i] = exitingOverlaySlot{}
-			} else if exitingOverlaySlots[i].depth < 0 {
-				exitingOverlaySlots[i].depth = 0
-			}
-			return
-		}
-	}
-	if delta <= 0 {
-		return
-	}
-	for i := range exitingOverlaySlots {
-		if exitingOverlaySlots[i].srv == (ui.Services{}) {
-			exitingOverlaySlots[i] = exitingOverlaySlot{srv: srv, depth: delta}
-			return
-		}
-	}
-}
-
-func withOverlayOwner(c *ui.Context, tracker *overlayChildTracker, exiting bool, fn func()) {
-	if c == nil {
-		fn()
-		return
-	}
-	srv := c.Services()
-	if srv == (ui.Services{}) {
-		fn()
-		return
-	}
-	if exiting {
-		withExitingOverlay(c, true, fn)
-		return
-	}
-	if tracker == nil {
-		fn()
-		return
-	}
-	tracker.reset()
-	exitingOverlayMu.Lock()
-	slotIdx := -1
-	for i := range exitingOverlaySlots {
-		if exitingOverlaySlots[i].srv == srv {
-			slotIdx = i
-			break
-		}
-	}
-	if slotIdx < 0 {
-		for i := range exitingOverlaySlots {
-			if exitingOverlaySlots[i].srv == (ui.Services{}) {
-				exitingOverlaySlots[i].srv = srv
-				slotIdx = i
-				break
-			}
-		}
-	}
-	if slotIdx >= 0 {
-		exitingOverlaySlots[slotIdx].owners = append(exitingOverlaySlots[slotIdx].owners, tracker)
-	}
-	exitingOverlayMu.Unlock()
-	if slotIdx >= 0 {
-		defer func() {
-			exitingOverlayMu.Lock()
-			owners := exitingOverlaySlots[slotIdx].owners
-			if n := len(owners); n > 0 {
-				owners[n-1] = nil
-				exitingOverlaySlots[slotIdx].owners = owners[:n-1]
-			}
-			if exitingOverlaySlots[slotIdx].depth <= 0 && len(exitingOverlaySlots[slotIdx].owners) == 0 {
-				exitingOverlaySlots[slotIdx] = exitingOverlaySlot{}
-			}
-			exitingOverlayMu.Unlock()
-		}()
-	}
-	fn()
-}
-
-func registerChildOverlayOpen(c *ui.Context, open *bool) {
-	if c == nil || open == nil {
-		return
-	}
-	srv := c.Services()
-	if srv == (ui.Services{}) {
-		return
-	}
-	exitingOverlayMu.Lock()
-	for i := range exitingOverlaySlots {
-		if exitingOverlaySlots[i].srv == srv {
-			for _, owner := range exitingOverlaySlots[i].owners {
-				if owner != nil {
-					owner.add(open)
-				}
-			}
-			break
-		}
-	}
-	exitingOverlayMu.Unlock()
-}
-
-func withExitingOverlay(c *ui.Context, exiting bool, fn func()) {
-	if !exiting || c == nil {
-		fn()
-		return
-	}
-	srv := c.Services()
-	if srv == (ui.Services{}) {
-		fn()
-		return
-	}
-	adjustExitingOverlayDepth(srv, 1)
-	defer adjustExitingOverlayDepth(srv, -1)
-	fn()
-}
-
-func inExitingOverlay(c *ui.Context) bool {
-	if c == nil {
-		return false
-	}
-	srv := c.Services()
-	if srv == (ui.Services{}) {
-		return false
-	}
-	exitingOverlayMu.Lock()
-	defer exitingOverlayMu.Unlock()
-	for i := range exitingOverlaySlots {
-		if exitingOverlaySlots[i].srv == srv && exitingOverlaySlots[i].depth > 0 {
-			return true
-		}
-	}
-	return false
-}
 
 // DialogAction is one button of an AlertDialog.
 type DialogAction struct {
@@ -362,8 +182,8 @@ type PromptDialogOptions struct {
 }
 
 type (
-	promptDialogStateKey   struct{}
-	promptFieldSlotKey     struct{}
+	promptDialogStateKey    struct{}
+	promptFieldSlotKey      struct{}
 	destructiveThemeSlotKey struct{}
 )
 

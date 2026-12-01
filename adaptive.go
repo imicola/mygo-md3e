@@ -2,7 +2,6 @@ package md3e
 
 import (
 	"math"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -71,15 +70,7 @@ func WindowSizeClassOf(c *ui.Context) WindowSizeClass {
 // contentWidthScope records the width AdaptiveScaffold's content area is built
 // with once its navigation rail has taken its share, for the nested adaptive
 // layouts that size themselves by the room they get rather than by the window.
-type contentWidthScope struct {
-	srv   ui.Services
-	width float32
-}
-
-var (
-	contentWidthMu     sync.Mutex
-	contentWidthScopes []contentWidthScope
-)
+var contentWidthScopes windowBuildScopes[float32]
 
 // withContentWidth builds fn with width as the content width of c's window.
 // The scope lasts for the synchronous build alone, as ui.Element and
@@ -94,16 +85,8 @@ func withContentWidth(c *ui.Context, width float32, fn func()) {
 		fn()
 		return
 	}
-	contentWidthMu.Lock()
-	contentWidthScopes = append(contentWidthScopes, contentWidthScope{srv: srv, width: width})
-	contentWidthMu.Unlock()
-	defer func() {
-		contentWidthMu.Lock()
-		if n := len(contentWidthScopes); n > 0 {
-			contentWidthScopes = contentWidthScopes[:n-1]
-		}
-		contentWidthMu.Unlock()
-	}()
+	contentWidthScopes.push(srv, width)
+	defer contentWidthScopes.pop(srv)
 	fn()
 }
 
@@ -117,14 +100,7 @@ func scopedContentWidth(c *ui.Context) (float32, bool) {
 	if srv == (ui.Services{}) {
 		return 0, false
 	}
-	contentWidthMu.Lock()
-	defer contentWidthMu.Unlock()
-	for i := len(contentWidthScopes) - 1; i >= 0; i-- {
-		if contentWidthScopes[i].srv == srv {
-			return contentWidthScopes[i].width, true
-		}
-	}
-	return 0, false
+	return contentWidthScopes.current(srv)
 }
 
 // ContentSizeClassOf returns the WindowSizeClass of the content area c is

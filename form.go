@@ -1,8 +1,6 @@
 package md3e
 
 import (
-	"sync"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/tokens"
@@ -36,15 +34,7 @@ type (
 	formSaveKey     struct{}
 )
 
-type formFieldScopeSlot struct {
-	srv    ui.Services
-	stack  []bool
-}
-
-var (
-	formScopeMu    sync.Mutex
-	formScopeSlots [16]formFieldScopeSlot
-)
+var formFieldScopes windowBuildScopes[bool]
 
 func withFormFieldScope(c *ui.Context, hasErr bool, fn func()) {
 	if fn == nil {
@@ -55,64 +45,17 @@ func withFormFieldScope(c *ui.Context, hasErr bool, fn func()) {
 		return
 	}
 	srv := c.Services()
-	pushFormFieldScope(srv, hasErr)
-	defer popFormFieldScope(srv)
+	formFieldScopes.push(srv, hasErr)
+	defer formFieldScopes.pop(srv)
 	fn()
-}
-
-func pushFormFieldScope(srv ui.Services, hasErr bool) {
-	formScopeMu.Lock()
-	defer formScopeMu.Unlock()
-	for i := range formScopeSlots {
-		if formScopeSlots[i].srv == srv {
-			formScopeSlots[i].stack = append(formScopeSlots[i].stack, hasErr)
-			return
-		}
-	}
-	for i := range formScopeSlots {
-		if formScopeSlots[i].srv == (ui.Services{}) {
-			formScopeSlots[i] = formFieldScopeSlot{
-				srv:   srv,
-				stack: []bool{hasErr},
-			}
-			return
-		}
-	}
-}
-
-func popFormFieldScope(srv ui.Services) {
-	formScopeMu.Lock()
-	defer formScopeMu.Unlock()
-	for i := range formScopeSlots {
-		if formScopeSlots[i].srv == srv {
-			n := len(formScopeSlots[i].stack)
-			if n <= 1 {
-				formScopeSlots[i] = formFieldScopeSlot{}
-			} else {
-				formScopeSlots[i].stack = formScopeSlots[i].stack[:n-1]
-			}
-			return
-		}
-	}
 }
 
 func inFormFieldScope(c *ui.Context) (inField, hasErr bool) {
 	if c == nil {
 		return false, false
 	}
-	srv := c.Services()
-	formScopeMu.Lock()
-	defer formScopeMu.Unlock()
-	for i := range formScopeSlots {
-		if formScopeSlots[i].srv == srv {
-			n := len(formScopeSlots[i].stack)
-			if n > 0 {
-				return true, formScopeSlots[i].stack[n-1]
-			}
-			return false, false
-		}
-	}
-	return false, false
+	hasErr, inField = formFieldScopes.current(c.Services())
+	return inField, hasErr
 }
 
 // Form builds a responsive Material Design 3 Expressive settings/editor form.
