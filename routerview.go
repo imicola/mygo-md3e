@@ -13,7 +13,8 @@ import (
 type RouterViewOptions struct {
 	// Transition temporarily overrides r.Transition while this RouterView builds
 	// and is restored before RouterView returns. Under ReduceMotion,
-	// ui.TransitionNone is always used.
+	// ui.TransitionNone is always used. MyGo may still finish a transition
+	// that began before ReduceMotion was enabled.
 	Transition *ui.Transition
 	// Animation temporarily overrides r.Animation while this RouterView builds
 	// and is restored before RouterView returns.
