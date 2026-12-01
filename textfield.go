@@ -124,7 +124,7 @@ func TextField(c *ui.Context, value *string, opts ...TextFieldOptions) ui.Elemen
 	if len(opts) == 1 {
 		o = opts[0]
 	}
-	return buildTextField(c, value, false, o)
+	return buildTextField(c, value, false, o, false)
 }
 
 // TextArea builds a multi-line Material Design 3 Expressive text area over
@@ -147,11 +147,11 @@ func TextArea(c *ui.Context, value *string, opts ...TextFieldOptions) ui.Element
 	if len(opts) == 1 {
 		o = opts[0]
 	}
-	return buildTextField(c, value, true, o)
+	return buildTextField(c, value, true, o, false)
 }
 
 // buildTextField builds a single-line or multi-line field.
-func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOptions) ui.Element {
+func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOptions, autoFocus bool) ui.Element {
 	th := CurrentTheme(c)
 	cs := th.Colors
 	rtl := c.Direction() == ui.RightToLeft
@@ -237,6 +237,9 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 				input = ui.TextAreaBase(c, value)
 			} else {
 				input = ui.TextInputBase(c, value)
+			}
+			if autoFocus && !disabled {
+				input.AutoFocus()
 			}
 			input.DimDisabled(false).
 				FocusRing(false).

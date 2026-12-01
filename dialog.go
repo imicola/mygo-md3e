@@ -265,6 +265,213 @@ func AlertDialog(c *ui.Context, open *bool, opts ...AlertDialogOptions) ui.Eleme
 		o = opts[0]
 	}
 	anchor := ui.Box(c).Size(0, 0)
+	return buildAlertDialogOn(c, anchor, open, o, false, nil, nil)
+}
+
+// ConfirmDialogOptions configures ConfirmDialog.
+type ConfirmDialogOptions struct {
+	// Icon draws an optional centered icon above the headline.
+	Icon IconDraw
+	// Headline is the dialog's title and accessible name.
+	Headline string
+	// SupportingText explains what confirmation will do.
+	SupportingText string
+	// ConfirmLabel labels the primary confirmation button; "Confirm" when empty.
+	ConfirmLabel string
+	// CancelLabel labels the dismiss button; "Cancel" when empty.
+	CancelLabel string
+	// Destructive styles the confirmation action using Error / OnError colors
+	// for irreversible operations such as permanent deletion.
+	Destructive bool
+	// DismissOnScrim closes the dialog when the backdrop scrim is pressed.
+	DismissOnScrim bool
+	// Label overrides the accessible name; Headline by default.
+	Label string
+	// Width is the panel width in DIP; 360 when zero or negative.
+	Width float32
+	// OnConfirm runs when the Confirm action is triggered.
+	OnConfirm func()
+	// OnCancel runs when Cancel, Escape, or (with DismissOnScrim) scrim press
+	// dismisses the dialog.
+	OnCancel func()
+}
+
+// ConfirmDialog builds a concise MD3E confirmation modal dialog atop AlertDialog
+// with localized "Confirm" / "Cancel" defaults, optional Destructive error
+// emphasis, and isolated OnConfirm / OnCancel callbacks.
+func ConfirmDialog(c *ui.Context, open *bool, opts ...ConfirmDialogOptions) ui.Element {
+	if len(opts) > 1 {
+		panic("md3e: ConfirmDialog takes at most one ConfirmDialogOptions")
+	}
+	var o ConfirmDialogOptions
+	if len(opts) == 1 {
+		o = opts[0]
+	}
+	anchor := ui.Box(c).Size(0, 0)
+	alertOpt := AlertDialogOptions{
+		Icon:           o.Icon,
+		Headline:       o.Headline,
+		SupportingText: o.SupportingText,
+		Confirm: &DialogAction{
+			Label:   labelOr(o.ConfirmLabel, "Confirm"),
+			OnClick: o.OnConfirm,
+		},
+		Dismiss: &DialogAction{
+			Label:   labelOr(o.CancelLabel, "Cancel"),
+			OnClick: o.OnCancel,
+		},
+		DismissOnScrim: o.DismissOnScrim,
+		Label:          o.Label,
+		Width:          o.Width,
+	}
+	return buildAlertDialogOn(c, anchor, open, alertOpt, o.Destructive, nil, nil)
+}
+
+// PromptDialogOptions configures PromptDialog.
+type PromptDialogOptions struct {
+	// Icon draws an optional centered icon above the headline.
+	Icon IconDraw
+	// Headline is the dialog's title and accessible name.
+	Headline string
+	// SupportingText provides optional instructions above the text input.
+	SupportingText string
+	// FieldLabel names the outlined text field; "Value" when empty.
+	FieldLabel string
+	// Placeholder shows inside the text field while empty.
+	Placeholder string
+	// ConfirmLabel labels the primary submit button; "Confirm" when empty.
+	ConfirmLabel string
+	// CancelLabel labels the dismiss button; "Cancel" when empty.
+	CancelLabel string
+	// DismissOnScrim closes the dialog when the backdrop scrim is pressed.
+	DismissOnScrim bool
+	// Label overrides the accessible name; Headline by default.
+	Label string
+	// Width is the panel width in DIP; 360 when zero or negative.
+	Width float32
+	// Validate optionally validates the draft string right before confirming.
+	// Returning a non-empty error string keeps the dialog open and displays the
+	// message on the text field without mutating *value.
+	Validate func(draft string) string
+	// OnConfirm runs with the committed draft string after *value has been
+	// updated atomically.
+	OnConfirm func(value string)
+	// OnCancel runs when Cancel, Escape, or (with DismissOnScrim) scrim press
+	// dismisses the dialog without modifying *value.
+	OnCancel func()
+}
+
+type (
+	promptDialogStateKey   struct{}
+	promptFieldSlotKey     struct{}
+	destructiveThemeSlotKey struct{}
+)
+
+type promptDialogState struct {
+	wasOpen         bool
+	draft           string
+	errMsg          string
+	submitRequested bool
+}
+
+type destructiveThemeSlot struct {
+	src     *Theme
+	derived Theme
+}
+
+// PromptDialog builds an MD3E modal text-input prompt dialog atop AlertDialog.
+// It clones *value into an isolated ui.Local draft on each open so edits never
+// mutate caller state until Confirm (or Enter inside the input) passes
+// Validate. Cancelling via Cancel, Escape, or DismissOnScrim leaves *value
+// untouched.
+func PromptDialog(c *ui.Context, open *bool, value *string, opts ...PromptDialogOptions) ui.Element {
+	if len(opts) > 1 {
+		panic("md3e: PromptDialog takes at most one PromptDialogOptions")
+	}
+	var o PromptDialogOptions
+	if len(opts) == 1 {
+		o = opts[0]
+	}
+
+	anchor := ui.Box(c).Size(0, 0)
+	if open == nil {
+		return anchor
+	}
+	pSt := localPtr(anchor, promptDialogStateKey{}, func() *promptDialogState { return &promptDialogState{} })
+
+	if *open && !pSt.wasOpen {
+		if value != nil {
+			pSt.draft = *value
+		} else {
+			pSt.draft = ""
+		}
+		pSt.errMsg = ""
+		pSt.submitRequested = false
+	}
+
+	alertOpt := AlertDialogOptions{
+		Icon:           o.Icon,
+		Headline:       o.Headline,
+		SupportingText: o.SupportingText,
+		Content: func() ui.Element {
+			tf := buildTextField(c.Key(promptFieldSlotKey{}), &pSt.draft, false, TextFieldOptions{
+				Variant:      TextFieldOutlined,
+				Label:        labelOr(o.FieldLabel, "Value"),
+				Placeholder:  o.Placeholder,
+				Error:        pSt.errMsg != "",
+				ErrorMessage: pSt.errMsg,
+				OnChanged: func(string) {
+					pSt.errMsg = ""
+				},
+				OnSubmitted: func(string) {
+					pSt.submitRequested = true
+				},
+			}, true)
+			return tf
+		},
+		Confirm: &DialogAction{
+			Label: labelOr(o.ConfirmLabel, "Confirm"),
+		},
+		Dismiss: &DialogAction{
+			Label:   labelOr(o.CancelLabel, "Cancel"),
+			OnClick: o.OnCancel,
+		},
+		DismissOnScrim: o.DismissOnScrim,
+		Label:          o.Label,
+		Width:          o.Width,
+	}
+
+	beforeConfirm := func() bool {
+		if o.Validate != nil {
+			if msg := o.Validate(pSt.draft); msg != "" {
+				pSt.errMsg = msg
+				return false
+			}
+		}
+		pSt.errMsg = ""
+		if value != nil {
+			*value = pSt.draft
+		}
+		if o.OnConfirm != nil {
+			o.OnConfirm(pSt.draft)
+		}
+		return true
+	}
+
+	buildAlertDialogOn(c, anchor, open, alertOpt, false, &pSt.submitRequested, beforeConfirm)
+	pSt.wasOpen = *open
+	return anchor
+}
+
+func buildAlertDialogOn(
+	c *ui.Context,
+	anchor ui.Element,
+	open *bool,
+	o AlertDialogOptions,
+	destructiveConfirm bool,
+	confirmTrigger *bool,
+	beforeConfirm func() bool,
+) ui.Element {
 	if open == nil {
 		return anchor
 	}
@@ -300,6 +507,21 @@ func AlertDialog(c *ui.Context, open *bool, opts ...AlertDialogOptions) ui.Eleme
 		*open = false
 		if o.Dismiss != nil && o.Dismiss.OnClick != nil {
 			o.Dismiss.OnClick()
+		}
+	}
+
+	var errThemeSlot *destructiveThemeSlot
+	if destructiveConfirm {
+		errThemeSlot = localPtr(anchor, destructiveThemeSlotKey{}, func() *destructiveThemeSlot { return &destructiveThemeSlot{} })
+		if errThemeSlot.src != th {
+			errThemeSlot.src = th
+			errThemeSlot.derived = *th
+			if cs.Error.A > 0 {
+				errThemeSlot.derived.Colors.Primary = cs.Error
+			}
+			if cs.OnError.A > 0 {
+				errThemeSlot.derived.Colors.OnPrimary = cs.OnError
+			}
 		}
 	}
 
@@ -384,8 +606,22 @@ func AlertDialog(c *ui.Context, open *bool, opts ...AlertDialogOptions) ui.Eleme
 								}
 							}
 							if o.Confirm != nil && o.Confirm.Label != "" {
-								confirm := Button(c, o.Confirm.Label, ButtonOptions{Variant: ButtonFilled})
-								if confirm.Clicked() && *open {
+								var confirm ui.Element
+								if destructiveConfirm && errThemeSlot != nil {
+									ThemeScope(c, &errThemeSlot.derived, func() {
+										confirm = Button(c, o.Confirm.Label, ButtonOptions{Variant: ButtonFilled})
+									}).Shrink(0)
+								} else {
+									confirm = Button(c, o.Confirm.Label, ButtonOptions{Variant: ButtonFilled})
+								}
+								triggered := confirm.Clicked() || (confirmTrigger != nil && *confirmTrigger)
+								if confirmTrigger != nil {
+									*confirmTrigger = false
+								}
+								if triggered && *open {
+									if beforeConfirm != nil && !beforeConfirm() {
+										return
+									}
 									if o.Confirm.OnClick != nil {
 										o.Confirm.OnClick()
 									}
