@@ -19,6 +19,7 @@ import (
 	md3e "github.com/imicola/mygo-md3e"
 	"github.com/imicola/mygo-md3e/internal/mdicon"
 	"github.com/imicola/mygo-md3e/motion"
+	"github.com/imicola/mygo-md3e/symbols"
 	"github.com/imicola/mygo-md3e/tokens"
 )
 
@@ -60,6 +61,7 @@ var galleryRoutes = []galleryRoute{
 	{"/feedback", "Feedback", mdicon.MoreHoriz.Draw, (*app).feedbackPageView},
 	{"/navigation", "Navigation", mdicon.ArrowForward.Draw, (*app).navigationPageView},
 	{"/overlays", "Overlays", mdicon.Menu.Draw, (*app).overlaysPageView},
+	{"/workspace", "Workspace", symbols.Router.Draw, (*app).workspacePageView},
 }
 
 // themeSignature identifies a built theme, so the HCT palettes are computed
@@ -106,6 +108,7 @@ type app struct {
 	feedback   feedbackPage
 	navigation navigationPage
 	overlays   overlaysPage
+	workspace  workspacePage
 }
 
 func newApp() *app {
@@ -220,6 +223,7 @@ func (a *app) view(c *ui.Context) {
 				})
 			})
 			md3e.SnackbarHost(c, a.snack)
+			md3e.ToastStack(c.Key("gallery-toast-stack"))
 		})
 	}).Fill()
 }

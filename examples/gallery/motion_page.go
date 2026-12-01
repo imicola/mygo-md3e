@@ -11,10 +11,16 @@ import (
 	"github.com/imicola/mygo-md3e/tokens"
 )
 
-// motionPage holds the progress console's value.
+// motionPage holds the progress console's value and L1-L5 choreography lab state.
 type motionPage struct {
-	value float64
-	ready bool
+	value         float64
+	ready         bool
+	l1Taps        int
+	l2PopoverOpen bool
+	l3DialogOpen  bool
+	l4Expanded    bool
+	l5Scene       int
+	l5Mode        int // 0=FadeThrough, 1=SharedAxisX
 }
 
 func (p *motionPage) ensure() {
@@ -46,6 +52,101 @@ func (a *app) motionPageView(c *ui.Context) {
 					for _, token := range springTokens {
 						drawSpringCard(c, th, a.scheme(), token)
 					}
+				})
+			})
+
+			section(c, "Timing curves (O / I / S)", func() {
+				caption(c, "Canonical cubic Bézier timing tokens with 25% / 50% / 75% quarter-point markers.")
+				cs := th.Colors
+				ui.Row(c).Wrap().Gap(12).Children(func() {
+					drawBezierCurveCard(c, cs, "Curve O · Enter / Shift", "(0.20, 0, 0, 1) · 140–240ms",
+						0.20, 0, 0, 1, cs.Primary)
+					drawBezierCurveCard(c, cs, "Curve I · Monotonic Exit", "(0.40, 0, 1, 1) · 130–180ms",
+						0.40, 0, 1, 1, cs.Tertiary)
+					drawBezierCurveCard(c, cs, "Curve S · Symmetric", "(0.20, 0, 0.20, 1) · State & Progress",
+						0.20, 0, 0.20, 1, cs.Secondary)
+				})
+			})
+
+			section(c, "L1–L5 choreography lab", func() {
+				caption(c, "Interactive motion tiers from micro-surface ripples (L1) through full scene sequencing (L5).")
+				cs := th.Colors
+				ui.Column(c).FillWidth().Gap(12).Children(func() {
+					ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+						if md3e.Button(c.Key("lab-l1"), fmt.Sprintf("Tap L1 feedback (%d)", p.l1Taps), md3e.ButtonOptions{
+							Variant: md3e.ButtonTonal, Size: tokens.SizeS,
+						}).Clicked() {
+							p.l1Taps++
+						}
+
+						l2Btn := md3e.Button(c.Key("lab-l2"), "Preview L2 popover", md3e.ButtonOptions{
+							Variant: md3e.ButtonTonal, Size: tokens.SizeS,
+						})
+						if l2Btn.Clicked() {
+							p.l2PopoverOpen = !p.l2PopoverOpen
+						}
+						md3e.Popover(c.Key("lab-l2-pop"), l2Btn, &p.l2PopoverOpen, func() {
+							ui.Column(c).Padding(4).Gap(4).Children(func() {
+								md3e.Text(c, "L2 · 180ms O / 130ms I", tokens.LabelLarge, true)
+								md3e.Text(c, "Anchored popover with automatic Flip along viewport edges.", tokens.BodySmall)
+							})
+						}, md3e.PopoverOptions{Label: "L2 choreography popover", MinWidth: 210})
+
+						if md3e.Button(c.Key("lab-l3"), "Preview L3 dialog", md3e.ButtonOptions{
+							Variant: md3e.ButtonOutlined, Size: tokens.SizeS,
+						}).Clicked() {
+							p.l3DialogOpen = true
+						}
+					})
+
+					md3e.Collapsible(c.Key("lab-l4"), "Toggle L4 details (240ms O / 180ms I)", &p.l4Expanded, func() {
+						md3e.Text(c, "L4 structural collapse reveals/hides container height cleanly with ReduceMotion instant jump.", tokens.BodySmall).
+							TextColor(cs.OnSurfaceVariant)
+					})
+
+					ui.Column(c).FillWidth().Gap(8).Children(func() {
+						ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+							if md3e.Button(c.Key("lab-l5-next"), "Cycle L5 scene", md3e.ButtonOptions{
+								Variant: md3e.ButtonFilled, Size: tokens.SizeXS,
+							}).Clicked() {
+								p.l5Scene = (p.l5Scene + 1) % 3
+							}
+							md3e.SegmentedTabs(c.Key("lab-l5-mode"), []md3e.TabItem{
+								{Label: "FadeThrough"},
+								{Label: "SharedAxis"},
+							}, md3e.PillTabsOptions{
+								Selected: &p.l5Mode,
+								Label:    "L5 transition mode",
+							})
+						})
+
+						mode := md3e.TransitionFadeThrough
+						if p.l5Mode == 1 {
+							mode = md3e.TransitionSharedAxisX
+						}
+						sceneTitles := []string{"Scene 1 · Tonal Focus", "Scene 2 · Staggered Chips", "Scene 3 · Restored Baseline"}
+						md3e.PageTransition(c.Key("lab-l5-stage"), p.l5Scene, func() {
+							md3e.Surface(c, md3e.SurfaceOptions{
+								Color:      cs.SurfaceContainerHigh,
+								ShapeScale: tokens.ShapeMedium,
+							}).FillWidth().Padding(12).Row().Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
+								md3e.Text(c, sceneTitles[p.l5Scene], tokens.TitleSmall, true)
+								for idx := range 3 {
+									md3e.Tag(c, fmt.Sprintf("Step %d.%d", p.l5Scene+1, idx+1), md3e.TagOptions{
+										Tone: md3e.TonePrimary,
+									})
+								}
+							})
+						}, md3e.TransitionOptions{Mode: mode}).FillWidth()
+					})
+				})
+
+				md3e.ConfirmDialog(c.Key("lab-l3-dialog"), &p.l3DialogOpen, md3e.ConfirmDialogOptions{
+					Headline:       "L3 Spatial Dialog",
+					SupportingText: "Enters with DefaultSpatial spring and exits monotonically along 160ms Curve I.",
+					ConfirmLabel:   "Close dialog",
+					CancelLabel:    "Dismiss",
+					DismissOnScrim: true,
 				})
 			})
 
@@ -144,4 +245,62 @@ func drawSpringCurve(p *ui.Painter, r ui.Rect, spec motion.Spec, cs tokens.Color
 		}
 	}
 	p.StrokePath(&path, 2, cs.Tertiary)
+}
+
+func drawBezierCurveCard(
+	c *ui.Context,
+	cs tokens.ColorScheme,
+	title, subtitle string,
+	x1, y1, x2, y2 float64,
+	stroke ui.Color,
+) {
+	ui.Column(c).Width(210).Padding(12).Gap(8).Radius(16).
+		Background(cs.SurfaceContainer).Border(1, cs.OutlineVariant.Alpha(0.45)).
+		Children(func() {
+			md3e.Text(c, title, tokens.TitleSmall, true)
+			md3e.Text(c, subtitle, tokens.LabelSmall).TextColor(cs.OnSurfaceVariant)
+			ui.Box(c).FillWidth().Height(84).Radius(10).
+				Background(cs.SurfaceContainerLowest).
+				Draw(func(p *ui.Painter, r ui.Rect) {
+					pad := float32(8)
+					w, h := r.W-2*pad, r.H-2*pad
+					if w <= 8 || h <= 8 {
+						return
+					}
+					p.Line(r.X+pad, r.Y+pad+h, r.X+pad+w, r.Y+pad+h, 1, cs.OutlineVariant)
+					p.Line(r.X+pad, r.Y+pad, r.X+pad+w, r.Y+pad, 1, cs.Outline.Alpha(0.5))
+
+					var path ui.Path
+					const samples = 48
+					for i := 0; i <= samples; i++ {
+						u := float64(i) / samples
+						bx, by := cubicBezierXY(x1, y1, x2, y2, u)
+						px := r.X + pad + w*float32(bx)
+						py := r.Y + pad + h*float32(1-by)
+						if i == 0 {
+							path.MoveTo(px, py)
+						} else {
+							path.LineTo(px, py)
+						}
+					}
+					p.StrokePath(&path, 2, stroke)
+
+					for _, q := range []float64{0.25, 0.50, 0.75} {
+						bx, by := cubicBezierXY(x1, y1, x2, y2, q)
+						px := r.X + pad + w*float32(bx)
+						py := r.Y + pad + h*float32(1-by)
+						p.Fill(ui.Rect{X: px - 2.5, Y: py - 2.5, W: 5, H: 5}, stroke, 2.5)
+					}
+				})
+		})
+}
+
+func cubicBezierXY(x1, y1, x2, y2, t float64) (float64, float64) {
+	u := 1 - t
+	tt := t * t
+	uu := u * u
+	ttt := tt * t
+	b1 := 3 * uu * t
+	b2 := 3 * u * tt
+	return b1*x1 + b2*x2 + ttt, b1*y1 + b2*y2 + ttt
 }

@@ -494,7 +494,8 @@ func pageBottomMarker(a *app, path string) string {
 		"/navigation": "Uncontained",
 		// The Time pickers section's own heading can scroll above a narrow
 		// window; its last field is what the page's bottom shows.
-		"/overlays": "Reminder",
+		"/overlays":  "Reminder",
+		"/workspace": "Workspace reset",
 	}
 	if marker := markers[path]; marker != "" {
 		return marker
@@ -705,4 +706,137 @@ func indexOfShape(a *app, name string) int {
 // centerOf is the middle of a rect.
 func centerOf(r ui.Rect) (float32, float32) {
 	return r.X + r.W/2, r.Y + r.H/2
+}
+
+// TestGalleryWorkspaceAndMotionLab verifies the M19-M22 Desktop Shell & Workspace
+// page and the L1-L5 Motion Choreography Lab under both animated and ReduceMotion modes.
+func TestGalleryWorkspaceAndMotionLab(t *testing.T) {
+	a, tt := galleryTester(t)
+
+	// 1. /workspace interactive controls & named A11y check.
+	gotoRoute(t, a, tt, "/workspace")
+	checkNamed(t, tt, "/workspace")
+
+	if err := tt.Click("Open workspace popover"); err != nil {
+		t.Fatalf("open workspace popover: %v", err)
+	}
+	tt.Advance(220 * time.Millisecond)
+	if !tt.HasText("L2 Anchored Popover") {
+		t.Fatal("workspace Popover content missing")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(220 * time.Millisecond)
+
+	if err := tt.Click("Toggle side sheet"); err != nil {
+		t.Fatalf("toggle SideSheet: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if !a.workspace.sideOpen || !tt.HasText("SideSheet Inspector") {
+		t.Fatal("SideSheet did not open on /workspace")
+	}
+	if err := tt.Click("Toggle side sheet"); err != nil {
+		t.Fatalf("close SideSheet: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+
+	if err := tt.Click("Toggle workspace find"); err != nil {
+		t.Fatalf("toggle FindBar on /workspace: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	if !a.workspace.findOpen {
+		t.Fatal("FindBar did not open on /workspace")
+	}
+
+	if err := tt.Click("Open workspace palette"); err != nil {
+		t.Fatalf("open CommandPalette on /workspace: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if !a.workspace.paletteOpen {
+		t.Fatal("CommandPalette did not open on /workspace")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(220 * time.Millisecond)
+
+	// Send ToastStack notification.
+	if err := tt.Click("Send toast"); err != nil {
+		t.Fatalf("click Send toast: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	if !tt.HasText("Workspace notification ready") {
+		t.Fatal("PostSnackbar toast did not render in Gallery ToastStack")
+	}
+	tt.Advance(4500 * time.Millisecond)
+
+	// DropZone[workspaceDragTask] drag & drop inside /workspace.
+	if err := tt.Click("Toggle workspace find"); err != nil {
+		t.Fatalf("close FindBar: %v", err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	srcRect, okS := tt.Find("Drag me into DropZone[T]")
+	dstNode, okD := tt.AccessByRole(ui.RoleRegion, "Task queue drop zone")
+	if !okS || !okD {
+		t.Fatalf("DropZone source/target missing: src=%v dst=%v", okS, okD)
+	}
+	sx, sy := centerOf(srcRect)
+	dx, dy := centerOf(dstNode.Bounds)
+	tt.Press(sx, sy)
+	tt.Move(sx+6, sy)
+	tt.Move(dx, dy)
+	tt.Release(dx, dy)
+	tt.Advance(250 * time.Millisecond)
+	if len(a.workspace.droppedTasks) != 1 || a.workspace.droppedTasks[0] != "Sync Docs" {
+		t.Fatalf("DropZone[T] did not receive Sync Docs payload: %+v", a.workspace.droppedTasks)
+	}
+
+	// Check settled state before enabling ReduceMotion/RTL, then after ReduceMotion+RTL.
+	tt.Advance(500 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatal("/workspace had pending frames even after interactive interactions settled")
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if err := tt.Click("Reduce motion"); err != nil {
+		t.Fatalf("enable Reduce motion: %v", err)
+	}
+	if err := tt.Click("RTL"); err != nil {
+		t.Fatalf("enable RTL: %v", err)
+	}
+	tt.Advance(400 * time.Millisecond)
+	checkNamed(t, tt, "/workspace RTL")
+	if tt.FramePending() {
+		t.Fatal("/workspace left pending animation frames under ReduceMotion + RTL")
+	}
+
+	// 2. /motion Choreography Lab L1-L5 + O/I/S timing curves.
+	gotoRoute(t, a, tt, "/motion")
+	checkNamed(t, tt, "/motion")
+	if !tt.HasText("Curve O · Enter / Shift") || !tt.HasText("Curve I · Monotonic Exit") || !tt.HasText("Curve S · Symmetric") {
+		t.Fatal("Curve O/I/S cards missing from /motion")
+	}
+	if err := tt.Click("Tap L1 feedback (0)"); err != nil {
+		t.Fatalf("click L1 feedback: %v", err)
+	}
+	if err := tt.Click("Preview L2 popover"); err != nil {
+		t.Fatalf("open L2 popover: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Key(0, ui.KeyEscape)
+	if err := tt.Click("Preview L3 dialog"); err != nil {
+		t.Fatalf("open L3 dialog: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Key(0, ui.KeyEscape)
+	if err := tt.Click("Toggle L4 details (240ms O / 180ms I)"); err != nil {
+		t.Fatalf("toggle L4 collapsible: %v", err)
+	}
+	if err := tt.Click("Cycle L5 scene"); err != nil {
+		t.Fatalf("cycle L5 scene: %v", err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	if a.motionPage.l1Taps != 1 || !a.motionPage.l4Expanded || a.motionPage.l5Scene != 1 {
+		t.Fatalf("motion lab state mismatch: taps=%d l4=%v l5=%d",
+			a.motionPage.l1Taps, a.motionPage.l4Expanded, a.motionPage.l5Scene)
+	}
+	if tt.FramePending() {
+		t.Fatal("/motion Choreography Lab left pending frames under ReduceMotion")
+	}
 }
