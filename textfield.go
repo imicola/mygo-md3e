@@ -329,9 +329,11 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 	})
 
 	focused := input.Focused()
+	var focusHandle *ui.Handle
 	if !disabled {
-		trackFocusHandle(c, input, focused)
+		focusHandle = trackFocusHandle(c, input, focused)
 	}
+	focusSrv := c.Services()
 	floated := false
 	if o.Label != "" {
 		floated = focused || *value != "" || input.Composing()
@@ -419,6 +421,9 @@ func buildTextField(c *ui.Context, value *string, multiline bool, o TextFieldOpt
 			return
 		}
 		live := field.Valid()
+		if live && !disabled && focusHandle != nil && field.FocusWithin() {
+			recordFocusTrigger(focusSrv, focusHandle)
+		}
 		hovered := false
 		if live && !disabled && !focused {
 			hovered = field.Hovered()

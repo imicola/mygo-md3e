@@ -303,15 +303,16 @@ func focusedTriggerHandle(c *ui.Context) *ui.Handle {
 
 type trackedFocusHandleKey struct{}
 
-func trackFocusHandle(c *ui.Context, el ui.Element, focused bool) {
+func trackFocusHandle(c *ui.Context, el ui.Element, focused bool) *ui.Handle {
 	if c == nil || !el.Valid() {
-		return
+		return nil
 	}
 	h := ui.Local(el, trackedFocusHandleKey{}, func() ui.Handle { return ui.Handle{} })
 	el.Bind(h)
 	if focused {
 		recordFocusTrigger(c.Services(), h)
 	}
+	return h
 }
 
 const (
