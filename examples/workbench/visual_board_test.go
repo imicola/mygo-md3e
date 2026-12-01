@@ -2,11 +2,13 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -85,34 +87,7 @@ func TestMonitorSliceVisualBoardExport(t *testing.T) {
 				spec.name, img.Bounds().Dx(), img.Bounds().Dy(), spec.width, spec.height)
 		}
 
-		dst := filepath.Join(outDir, spec.name+".png")
-		file, err := os.Create(dst)
-		if err != nil {
-			t.Fatalf("%s: create %q: %v", spec.name, dst, err)
-		}
-		if err := png.Encode(file, img); err != nil {
-			file.Close()
-			t.Fatalf("%s: encode PNG: %v", spec.name, err)
-		}
-		if err := file.Close(); err != nil {
-			t.Fatalf("%s: close PNG: %v", spec.name, err)
-		}
-
-		// Round-trip decode verifies every exported screenshot is a valid PNG.
-		rf, err := os.Open(dst)
-		if err != nil {
-			t.Fatalf("%s: reopen %q: %v", spec.name, dst, err)
-		}
-		decoded, err := png.DecodeConfig(rf)
-		rf.Close()
-		if err != nil {
-			t.Fatalf("%s: decode PNG config: %v", spec.name, err)
-		}
-		if decoded.Width != spec.width || decoded.Height != spec.height {
-			t.Fatalf("%s: decoded PNG size = %dx%d, want %dx%d",
-				spec.name, decoded.Width, decoded.Height, spec.width, spec.height)
-		}
-		lumas[spec.name] = meanLuma(img)
+		lumas[spec.name] = exportBoardPNG(t, outDir, spec.name, spec.width, spec.height, img)
 	}
 
 	if lumas["monitor_light_expanded_1280"] <= lumas["monitor_dark_expanded_1280"]+40 {
@@ -124,4 +99,118 @@ func TestMonitorSliceVisualBoardExport(t *testing.T) {
 			len(monitorVisualBoardSpecs), outDir, fmt.Sprintf("dark=%.1f light=%.1f",
 				lumas["monitor_dark_expanded_1280"], lumas["monitor_light_expanded_1280"]))
 	}
+}
+
+func TestWorkbenchM22VisualBoardExport(t *testing.T) {
+	outDir := strings.TrimSpace(os.Getenv("MD3E_EXPORT_BOARD_DIR"))
+	keep := outDir != ""
+	if !keep {
+		outDir = t.TempDir()
+	} else if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatalf("mkdir %q: %v", outDir, err)
+	}
+
+	type wbBoardSpec struct {
+		name  string
+		w, h  int
+		dark  bool
+		hc    bool
+		setup func(*appState)
+	}
+	specs := []wbBoardSpec{
+		{name: "wb_dark_expanded_1280", w: 1280, h: 800, dark: true},
+		{name: "wb_light_expanded_1280", w: 1280, h: 800, dark: false},
+		{name: "wb_highcontrast_1280", w: 1280, h: 800, dark: true, hc: true},
+		{name: "wb_dark_medium_760", w: 760, h: 780, dark: true},
+		{name: "wb_dark_compact_520", w: 520, h: 780, dark: true},
+		{
+			name: "wb_sidesheet_expanded_1280",
+			w:    1280,
+			h:    800,
+			dark: true,
+			setup: func(a *appState) {
+				a.mon.ensureFiltered()
+				a.mon.openInspectorForRow(0)
+			},
+		},
+		{
+			name: "wb_settings_expanded_1280",
+			w:    1280,
+			h:    800,
+			dark: true,
+			setup: func(a *appState) {
+				a.selectNav("settings")
+			},
+		},
+		{
+			name: "wb_palette_expanded_1280",
+			w:    1280,
+			h:    800,
+			dark: true,
+			setup: func(a *appState) {
+				a.paletteOpen = true
+			},
+		},
+	}
+
+	lumas := make(map[string]float64, len(specs))
+	for _, spec := range specs {
+		a := newApp()
+		a.mon.running = false
+		a.reduce = true
+		a.settingsCommitted.darkMode = spec.dark
+		a.settingsCommitted.reduceMotion = true
+		a.settingsDraft = a.settingsCommitted.clone()
+		a.syncCommittedSettingsToApp()
+		if spec.setup != nil {
+			spec.setup(a)
+		}
+		tt := ui.NewTester(a.view, spec.w, spec.h)
+		if spec.hc {
+			tt.SetPreferences(ui.Preferences{HighContrast: true, ReduceMotion: true})
+		} else {
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		}
+		tt.Frame()
+		tt.Advance(200 * time.Millisecond)
+		lumas[spec.name] = exportBoardPNG(t, outDir, spec.name, spec.w, spec.h, tt.Image())
+		a.media.close()
+	}
+
+	if lumas["wb_light_expanded_1280"] <= lumas["wb_dark_expanded_1280"]+35 {
+		t.Fatalf("wb light luma (%.1f) not brighter than dark (%.1f)",
+			lumas["wb_light_expanded_1280"], lumas["wb_dark_expanded_1280"])
+	}
+	if keep {
+		t.Logf("exported %d Workbench M22 boards to %s", len(specs), outDir)
+	}
+}
+
+func exportBoardPNG(t *testing.T, outDir, name string, w, h int, img *image.RGBA) float64 {
+	t.Helper()
+	dst := filepath.Join(outDir, name+".png")
+	file, err := os.Create(dst)
+	if err != nil {
+		t.Fatalf("%s: create PNG %q: %v", name, dst, err)
+	}
+	if err := png.Encode(file, img); err != nil {
+		file.Close()
+		t.Fatalf("%s: encode PNG: %v", name, err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("%s: close PNG: %v", name, err)
+	}
+	rf, err := os.Open(dst)
+	if err != nil {
+		t.Fatalf("%s: reopen %q: %v", name, dst, err)
+	}
+	decoded, err := png.DecodeConfig(rf)
+	rf.Close()
+	if err != nil {
+		t.Fatalf("%s: decode PNG config: %v", name, err)
+	}
+	if decoded.Width != w || decoded.Height != h {
+		t.Fatalf("%s: decoded PNG size = %dx%d, want %dx%d", name, decoded.Width, decoded.Height, w, h)
+	}
+	return meanLuma(img)
 }

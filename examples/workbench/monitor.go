@@ -53,29 +53,21 @@ func (a *appState) monitorView(c *ui.Context) {
 }
 
 func (a *appState) monitorHeader(c *ui.Context, cs tokens.ColorScheme) {
-	th := md3e.CurrentTheme(c)
-	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
-	statusText, statusTone := "Paused", md3e.ToneNeutral
-	if a.mon.running {
-		statusText, statusTone = "Live · 2 Hz", md3e.ToneSuccess
-	}
-
 	ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().Children(func() {
 		ui.Column(c).MinWidth(0).Gap(2).Children(func() {
 			md3e.Text(c, "Traffic & Process Monitor", tokens.HeadlineSmall, true)
-			md3e.Text(c, "Real-time throughput, Go runtime memory breakdown, and virtualized 10K–100K ledger", tokens.BodySmall).
+			md3e.Text(c, "Real-time throughput, Go runtime memory, and virtualized ledger", tokens.BodySmall).
 				TextColor(cs.OnSurfaceVariant)
 		})
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-			md3e.StatusPill(c, statusText, md3e.StatusPillOptions{
-				Tone:    statusTone,
-				Pulsing: a.mon.running && !reduce,
-			})
-			md3e.Tag(c, densityNames[a.densityIdx], md3e.TagOptions{
-				Tone:        md3e.TonePrimary,
-				Variant:     md3e.TagOutlined,
-				LeadingIcon: symbols.ViewList.Draw,
-			})
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			if md3e.Button(c.Key("mon-find-btn"), "Find", md3e.ButtonOptions{
+				Variant:     md3e.ButtonTonal,
+				Size:        tokens.SizeXS,
+				LeadingIcon: symbols.Search.Draw,
+			}).Clicked() {
+				a.findOpen = !a.findOpen
+				a.dirty = true
+			}
 		})
 	})
 }
@@ -93,7 +85,6 @@ func (a *appState) monitorBentoGrid(c *ui.Context) {
 		downToneCol := charts.SeriesColor(th, 0)
 		charts.MetricCard(c.Key("metric-download"), charts.MetricCardOptions{
 			Title:      "Download",
-			Subtitle:   "Aggregated ingress",
 			Icon:       symbols.ArrowDownward.Draw,
 			IconTone:   md3e.TonePrimary,
 			Badge:      "Live",
@@ -117,7 +108,6 @@ func (a *appState) monitorBentoGrid(c *ui.Context) {
 		upToneCol := charts.SeriesColor(th, 1)
 		charts.MetricCard(c.Key("metric-upload"), charts.MetricCardOptions{
 			Title:      "Upload",
-			Subtitle:   "Aggregated egress",
 			Icon:       symbols.ArrowUpward.Draw,
 			IconTone:   md3e.ToneTertiary,
 			Badge:      "Uplink",
@@ -231,22 +221,19 @@ func (a *appState) heroEngineCard(c *ui.Context, th *md3e.Theme, cs tokens.Color
 					})
 			})
 
-			ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
+			ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
 				md3e.StatusPill(c, status, md3e.StatusPillOptions{
 					Tone:    tone,
 					Pulsing: a.mon.running && !reduce,
 				})
-				md3e.Tag(c, fmt.Sprintf("%d conns", a.mon.activeConns), md3e.TagOptions{
-					Tone:    md3e.TonePrimary,
-					Variant: md3e.TagOutlined,
-				})
-				md3e.Tag(c, a.mon.dnsQPSText, md3e.TagOptions{
-					Tone:    md3e.ToneTertiary,
-					Variant: md3e.TagOutlined,
+				md3e.TextWith(c, fmt.Sprintf("%d active connections · %s", a.mon.activeConns, a.mon.dnsQPSText), md3e.TextOptions{
+					Role:        tokens.LabelMedium,
+					TabularNums: true,
+					Color:       cs.OnSurfaceVariant,
 				})
 			})
 
-			ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+			ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(12).Wrap().Children(func() {
 				md3e.SegmentedTabs(c.Key("routing-mode"), []md3e.TabItem{
 					{Label: routingModeNames[0]},
 					{Label: routingModeNames[1]},
@@ -256,19 +243,22 @@ func (a *appState) heroEngineCard(c *ui.Context, th *md3e.Theme, cs tokens.Color
 					Label:    "Routing mode",
 					Changed:  func(int) { a.dirty = true },
 				})
-				md3e.FilterChip(c.Key("tun-chip"), &a.mon.tunEnabled, "TUN", md3e.FilterChipOptions{
-					LeadingIcon: symbols.Shield.Draw,
-				})
-				md3e.FilterChip(c.Key("fakeip-chip"), &a.mon.fakeIPEnabled, "Fake-IP", md3e.FilterChipOptions{
-					LeadingIcon: symbols.Dns.Draw,
-				})
+				if md3e.Switch(c.Key("tun-switch"), &a.mon.tunEnabled, md3e.SwitchOptions{
+					Label: "TUN",
+				}).Changed() {
+					a.dirty = true
+				}
+				if md3e.Switch(c.Key("fakeip-switch"), &a.mon.fakeIPEnabled, md3e.SwitchOptions{
+					Label: "Fake-IP",
+				}).Changed() {
+					a.dirty = true
+				}
 			})
 		})
 	}, md3e.CardOptions{
 		Variant:        md3e.CardFilled,
 		Padding:        16,
 		ShapeScale:     tokens.ShapeExtraLarge,
-		Hairline:       true,
 		LinearGradient: &gradient,
 		Backdrop:       backdrop,
 	})
@@ -329,7 +319,7 @@ func (a *appState) memoryFootprintCard(c *ui.Context, th *md3e.Theme, cs tokens.
 						LeadingIcon: symbols.Refresh.Draw,
 					}).Clicked() {
 						a.mon.triggerGC()
-						a.snack.Show(md3e.SnackbarOptions{
+						a.enqueueToast(md3e.SnackbarOptions{
 							Message: fmt.Sprintf("GC complete · Live heap %s", a.mon.mem.heapText),
 						})
 					}
@@ -374,7 +364,7 @@ func (a *appState) dnsHealthCard(c *ui.Context, cs tokens.ColorScheme, reduce bo
 						Size:    tokens.SizeXS,
 					}).Clicked() {
 						a.mon.resetPeaks()
-						a.snack.Show(md3e.SnackbarOptions{Message: "Throughput peaks reset"})
+						a.enqueueToast(md3e.SnackbarOptions{Message: "Throughput peaks reset"})
 					}
 				})
 			})
@@ -390,7 +380,6 @@ func (a *appState) monitorLedgerSection(c *ui.Context) {
 	md3e.Surface(c, md3e.SurfaceOptions{
 		Color:      cs.SurfaceContainerLow,
 		ShapeScale: tokens.ShapeLargeIncreased,
-		Hairline:   true,
 	}).FillWidth().Padding(16).Column().Gap(12).Children(func() {
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Wrap().Children(func() {
 			totalLabel := strconv.Itoa(a.mon.targetCount())
@@ -428,20 +417,46 @@ func (a *appState) monitorLedgerSection(c *ui.Context) {
 			})
 		})
 
+		class := md3e.WindowSizeClassOf(c)
+		renderFilterControls := func() {
+			if a.mon.tableMode == modeDNS {
+				md3e.FilterChip(c.Key("chip-dns-cached"), &a.mon.filterDNS[dnsCached], "Cached", md3e.FilterChipOptions{
+					OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
+				})
+				md3e.FilterChip(c.Key("chip-dns-doh"), &a.mon.filterDNS[dnsDoH], "DoH", md3e.FilterChipOptions{
+					OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
+				})
+				md3e.FilterChip(c.Key("chip-dns-blocked"), &a.mon.filterDNS[dnsBlocked], "Blocked", md3e.FilterChipOptions{
+					OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
+				})
+			} else {
+				md3e.FilterChip(c.Key("chip-conn-proxy"), &a.mon.filterRoute[routeProxy], "Proxy", md3e.FilterChipOptions{
+					OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
+				})
+				md3e.FilterChip(c.Key("chip-conn-direct"), &a.mon.filterRoute[routeDirect], "Direct", md3e.FilterChipOptions{
+					OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
+				})
+				md3e.FilterChip(c.Key("chip-conn-blocked"), &a.mon.filterRoute[routeBlocked], "Blocked", md3e.FilterChipOptions{
+					OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
+				})
+			}
+			if a.mon.hasActiveFilters() {
+				if md3e.Button(c.Key("clear-filters"), "Reset", md3e.ButtonOptions{
+					Variant: md3e.ButtonText,
+					Size:    tokens.SizeXS,
+				}).Clicked() {
+					a.mon.clearFilters()
+					a.dirty = true
+				}
+			}
+		}
+
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
-			ui.Box(c).Grow(1).MinWidth(220).Children(func() {
-				md3e.TextField(c.Key("ledger-search"), &a.mon.query, md3e.TextFieldOptions{
-					Variant:       md3e.TextFieldOutlined,
-					Label:         "Filter host, process, or rule",
-					Placeholder:   "github, go, DoH, Blocked...",
-					LeadingIcon:   symbols.Search.Draw,
-					TrailingIcon:  symbols.Close.Draw,
-					TrailingLabel: "Clear table filter",
-					OnTrailing: func() {
-						a.mon.query = ""
-						a.mon.markFilterDirty()
-						a.dirty = true
-					},
+			ui.Box(c).Grow(1).MinWidth(200).Children(func() {
+				md3e.SearchField(c.Key("ledger-search"), &a.mon.query, md3e.SearchOptions{
+					Label:        "Filter host, process, or rule",
+					Placeholder:  "Filter host, process, or rule",
+					ShortcutHint: "/",
 					OnChanged: func(string) {
 						a.mon.markFilterDirty()
 						a.dirty = true
@@ -449,38 +464,21 @@ func (a *appState) monitorLedgerSection(c *ui.Context) {
 				})
 			})
 
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(func() {
-				if a.mon.tableMode == modeDNS {
-					md3e.FilterChip(c.Key("chip-dns-cached"), &a.mon.filterDNS[dnsCached], "Cached", md3e.FilterChipOptions{
-						OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
-					})
-					md3e.FilterChip(c.Key("chip-dns-doh"), &a.mon.filterDNS[dnsDoH], "DoH", md3e.FilterChipOptions{
-						OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
-					})
-					md3e.FilterChip(c.Key("chip-dns-blocked"), &a.mon.filterDNS[dnsBlocked], "Blocked", md3e.FilterChipOptions{
-						OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
-					})
-				} else {
-					md3e.FilterChip(c.Key("chip-conn-proxy"), &a.mon.filterRoute[routeProxy], "Proxy", md3e.FilterChipOptions{
-						OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
-					})
-					md3e.FilterChip(c.Key("chip-conn-direct"), &a.mon.filterRoute[routeDirect], "Direct", md3e.FilterChipOptions{
-						OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
-					})
-					md3e.FilterChip(c.Key("chip-conn-blocked"), &a.mon.filterRoute[routeBlocked], "Blocked", md3e.FilterChipOptions{
-						OnChanged: func(bool) { a.mon.markFilterDirty(); a.dirty = true },
-					})
+			if class == md3e.WindowCompact {
+				filterTrigger := md3e.Button(c.Key("compact-filters-btn"), "Filters", md3e.ButtonOptions{
+					Variant:     md3e.ButtonTonal,
+					Size:        tokens.SizeXS,
+					LeadingIcon: symbols.FilterList.Draw,
+				})
+				if filterTrigger.Clicked() {
+					a.monFiltersOpen = !a.monFiltersOpen
 				}
-				if a.mon.hasActiveFilters() {
-					if md3e.Button(c.Key("clear-filters"), "Reset", md3e.ButtonOptions{
-						Variant: md3e.ButtonText,
-						Size:    tokens.SizeXS,
-					}).Clicked() {
-						a.mon.clearFilters()
-						a.dirty = true
-					}
-				}
-			})
+				md3e.Popover(c.Key("compact-filters-pop"), filterTrigger, &a.monFiltersOpen, func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(renderFilterControls)
+				}, md3e.PopoverOptions{Label: "Table filters", MinWidth: 260})
+			} else {
+				ui.Row(c).AlignItems(ui.Center).Gap(6).Wrap().Children(renderFilterControls)
+			}
 		})
 
 		a.mon.ensureFiltered()
@@ -498,48 +496,64 @@ func (a *appState) monitorLedgerSection(c *ui.Context) {
 		}
 
 		srv := c.Services()
-		md3e.DataTable(c.Key(tableKey), cols, count, func(row, col int) {
-			a.renderLedgerCell(c, cs, row, col)
-		}, md3e.DataTableOptions{
-			State:     listState,
-			Selected:  &a.mon.selectedRow,
-			Sort:      sortPtr,
-			SortBy:    sortByPtr,
-			RoundRows: true,
-			Hairline:  true,
-			Label:     tableLabel,
-			ItemKey: func(row int) any {
-				return a.mon.recordIDAt(row)
-			},
-			RowLabel: func(row int) string {
-				return a.mon.hostAt(row)
-			},
-			OnSortChanged: func(ui.SortOrder, []ui.SortOrder) {
-				a.mon.markFilterDirty()
-				a.dirty = true
-				srv.Invalidate()
-			},
-			OnRowClick: func(row int) {
-				a.mon.syncSelectedRow(row)
-			},
-			OnRowSubmit: func(row int) {
-				a.mon.syncSelectedRow(row)
-				if host := a.mon.hostAt(row); host != "" {
-					srv.WriteClipboard(host)
-					a.snack.Show(md3e.SnackbarOptions{Message: "Copied " + host})
-				}
-			},
-			HeaderMenu: func(m *ui.Menu, col int) {
-				a.buildLedgerHeaderMenu(m, cols, col)
-			},
-			CellMenu: func(m *ui.Menu, row, _ int) {
-				a.buildLedgerCellMenu(srv, m, row)
-			},
+		wasInspectorOpen := a.mon.inspectorOpen
+		md3e.SideSheet(c.Key("ledger-sidesheet"), &a.mon.inspectorOpen, func() {
+			md3e.DataTable(c.Key(tableKey), cols, count, func(row, col int) {
+				a.renderLedgerCell(c, cs, row, col)
+			}, md3e.DataTableOptions{
+				State:     listState,
+				Selected:  &a.mon.selectedRow,
+				Sort:      sortPtr,
+				SortBy:    sortByPtr,
+				RoundRows: true,
+				Label:     tableLabel,
+				ItemKey: func(row int) any {
+					return a.mon.recordIDAt(row)
+				},
+				RowLabel: func(row int) string {
+					return a.mon.hostAt(row)
+				},
+				OnSortChanged: func(ui.SortOrder, []ui.SortOrder) {
+					a.mon.markFilterDirty()
+					a.dirty = true
+					srv.Invalidate()
+				},
+				OnRowClick: func(row int) {
+					a.mon.openInspectorForRow(row)
+					a.dirty = true
+				},
+				OnRowSubmit: func(row int) {
+					a.mon.openInspectorForRow(row)
+					if host := a.mon.hostAt(row); host != "" {
+						srv.WriteClipboard(host)
+						a.enqueueToast(md3e.SnackbarOptions{Message: "Copied " + host})
+					}
+					a.dirty = true
+				},
+				HeaderMenu: func(m *ui.Menu, col int) {
+					a.buildLedgerHeaderMenu(m, cols, col)
+				},
+				CellMenu: func(m *ui.Menu, row, _ int) {
+					a.buildLedgerCellMenu(srv, m, row)
+				},
+			}).Fill()
+		}, func() {
+			a.buildLedgerInspector(c, cs)
+		}, md3e.SideSheetOptions{
+			Label:      "Connection details",
+			Width:      &a.mon.inspectorW,
+			ContentMin: 420,
+			MinWidth:   260,
+			MaxWidth:   460,
 		}).FillWidth().Height(400)
 		a.mon.syncSelectedRow(a.mon.selectedRow)
 
-		if a.mon.selectedRow >= 0 && a.mon.selectedRow < len(a.mon.filtered) {
-			a.selectedRowStrip(c, cs)
+		if wasInspectorOpen && !a.mon.inspectorOpen {
+			listState.Focus(c)
+		} else if a.mon.inspectorOpen && !a.paletteOpen && !a.closeConfirmOpen && c.Shortcut(0, ui.KeyEscape) {
+			a.mon.inspectorOpen = false
+			listState.Focus(c)
+			a.dirty = true
 		}
 	})
 }
@@ -653,10 +667,17 @@ func (a *appState) buildLedgerCellMenu(srv ui.Services, m *ui.Menu, row int) {
 	}
 	md3e.ApplyDataTableMenuActions(m, []md3e.DataTableMenuAction{
 		{
+			Label: "Inspect details",
+			OnClick: func() {
+				a.mon.openInspectorForRow(row)
+				a.dirty = true
+			},
+		},
+		{
 			Label: "Copy " + host,
 			OnClick: func() {
 				srv.WriteClipboard(host)
-				a.snack.Show(md3e.SnackbarOptions{Message: "Copied " + host})
+				a.enqueueToast(md3e.SnackbarOptions{Message: "Copied " + host})
 				srv.Invalidate()
 			},
 		},
@@ -673,63 +694,101 @@ func (a *appState) buildLedgerCellMenu(srv ui.Services, m *ui.Menu, row int) {
 			Label: "Clear selection",
 			OnClick: func() {
 				a.mon.syncSelectedRow(-1)
+				a.mon.inspectorOpen = false
 				a.dirty = true
 			},
 		},
 	})
 }
 
-func (a *appState) selectedRowStrip(c *ui.Context, cs tokens.ColorScheme) {
-	row := a.mon.selectedRow
-	host := a.mon.hostAt(row)
-	var summary string
-	if a.mon.tableMode == modeDNS {
-		rec := &a.mon.dns[a.mon.filtered[row]]
-		summary = fmt.Sprintf("%s · %s · %s · TTL %ds · %s",
-			dnsTypeNames[rec.qtypeIdx], dnsResolvers[rec.resolverIdx],
-			dnsStatusName[rec.status], rec.ttlSec, formatLatency10(rec.latency10))
-	} else {
-		rec := &a.mon.conns[a.mon.filtered[row]]
-		summary = fmt.Sprintf("%s · %s:%d · %s · %s · ↓ %s / ↑ %s",
-			processNames[rec.procIdx], protoNames[rec.proto], rec.port,
-			routeNames[rec.route], formatLatency10(rec.latency10),
-			formatTrafficKB(rec.downKB), formatTrafficKB(rec.upKB))
+func (a *appState) buildLedgerInspector(c *ui.Context, cs tokens.ColorScheme) {
+	det := a.mon.inspectedDetails()
+	if !det.ok {
+		md3e.Text(c, "Select a row to inspect connection details.", tokens.BodyMedium).
+			TextColor(cs.OnSurfaceVariant)
+		return
 	}
 
-	md3e.Surface(c, md3e.SurfaceOptions{
-		Color:      cs.SurfaceContainerHigh,
-		ShapeScale: tokens.ShapeMedium,
-		Hairline:   true,
-	}).FillWidth().Padding(10, 14).Row().AlignItems(ui.Center).Gap(10).Wrap().Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			md3e.TextWith(c, host, md3e.TextOptions{
-				Role:       tokens.LabelLarge,
+			md3e.TextWith(c, det.host, md3e.TextOptions{
+				Role:       tokens.TitleMedium,
 				Emphasized: true,
 				Mono:       true,
 				Truncate:   md3e.TruncateMiddle,
 				MaxLines:   1,
 				Color:      cs.OnSurface,
 			})
-			md3e.TextWith(c, summary, md3e.TextOptions{
-				Role:        tokens.BodySmall,
-				Mono:        true,
-				TabularNums: true,
-				Color:       cs.OnSurfaceVariant,
-			})
+			md3e.Text(c, det.subTitle, tokens.BodySmall).TextColor(cs.OnSurfaceVariant)
 		})
-		if md3e.Button(c.Key("copy-selected-host"), "Copy host", md3e.ButtonOptions{
+		if md3e.IconButton(c.Key("inspector-close"), "Close inspector", symbols.Close.Draw, md3e.IconButtonOptions{
+			Variant: md3e.IconButtonStandard,
+			Size:    tokens.SizeXS,
+		}).Clicked() {
+			a.mon.inspectorOpen = false
+			a.mon.activeListState().Focus(c)
+			a.dirty = true
+		}
+	})
+
+	ui.Row(c).FillWidth().Gap(8).Wrap().Children(func() {
+		if md3e.Button(c.Key("inspector-copy"), "Copy host", md3e.ButtonOptions{
 			Variant:     md3e.ButtonTonal,
 			Size:        tokens.SizeXS,
 			LeadingIcon: symbols.ContentCopy.Draw,
 		}).Clicked() {
-			c.WriteClipboard(host)
-			a.snack.Show(md3e.SnackbarOptions{Message: "Copied " + host})
+			c.WriteClipboard(det.host)
+			a.enqueueToast(md3e.SnackbarOptions{Message: "Copied " + det.host})
 		}
-		if md3e.Button(c.Key("clear-selected-row"), "Dismiss", md3e.ButtonOptions{
-			Variant: md3e.ButtonText,
-			Size:    tokens.SizeXS,
+		if md3e.Button(c.Key("inspector-archive"), "Archive row", md3e.ButtonOptions{
+			Variant:     md3e.ButtonFilled,
+			Size:        tokens.SizeXS,
+			LeadingIcon: symbols.Delete.Draw,
 		}).Clicked() {
-			a.mon.syncSelectedRow(-1)
+			id, host, isDNS, ok := a.mon.archiveInspected()
+			if ok {
+				a.mon.activeListState().Focus(c)
+				a.dirty = true
+				a.enqueueToast(md3e.SnackbarOptions{
+					Message:     "Archived " + host,
+					ActionLabel: "Undo",
+					OnAction: func() {
+						a.mon.restoreArchived(id, isDNS)
+						a.dirty = true
+					},
+				})
+			}
+		}
+	})
+
+	md3e.Surface(c, md3e.SurfaceOptions{
+		Color:      cs.SurfaceContainerHigh,
+		ShapeScale: tokens.ShapeMedium,
+	}).FillWidth().Padding(12).Column().Gap(8).Children(func() {
+		inspectorPair := func(k, v string) {
+			ui.Row(c).FillWidth().Justify(ui.SpaceBetween).Gap(8).Children(func() {
+				md3e.Text(c, k, tokens.LabelMedium).TextColor(cs.OnSurfaceVariant)
+				md3e.TextWith(c, v, md3e.TextOptions{
+					Role:        tokens.LabelMedium,
+					Mono:        true,
+					TabularNums: true,
+					Color:       cs.OnSurface,
+				})
+			})
+		}
+		if det.isDNS {
+			inspectorPair("Query type", det.secondaryA)
+			inspectorPair("Resolver", det.secondaryB)
+			inspectorPair("Status", det.routeOrStat)
+			inspectorPair("TTL", det.trafficDown)
+			inspectorPair("Latency", det.latencyText)
+		} else {
+			inspectorPair("Rule", det.secondaryA)
+			inspectorPair("Transport", det.secondaryB)
+			inspectorPair("Route", det.routeOrStat)
+			inspectorPair("Latency", det.latencyText)
+			inspectorPair("Download", det.trafficDown)
+			inspectorPair("Upload", det.trafficUp)
 		}
 	})
 }

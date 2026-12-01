@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -203,6 +204,19 @@ type monitorState struct {
 
 	selectedRow int
 	selectedID  uint64
+
+	archivedConns map[uint64]bool
+	archivedDNS   map[uint64]bool
+	inspectedID   uint64
+	inspectorOpen bool
+	inspectorW    float32
+
+	findCacheQuery string
+	findCacheCase  bool
+	findCacheRegex bool
+	findCacheMode  int
+	findCacheLen   int
+	findMatches    []int
 
 	hostPool      []string
 	hostPoolLower []string
@@ -618,6 +632,7 @@ func (m *monitorState) ensureFiltered() {
 
 	// Keep selectedRow synchronized with selectedID, or clear when filtered out.
 	m.selectedRow = -1
+	m.pruneArchivedFiltered()
 	if m.selectedID != 0 {
 		for rowIdx, recIdx := range m.filtered {
 			if m.recordIDRaw(recIdx) == m.selectedID {
@@ -872,4 +887,213 @@ func formatBytesIEC(b float64) string {
 	default:
 		return fmt.Sprintf("%.0f B", b)
 	}
+}
+
+type inspectedRecord struct {
+	ok          bool
+	isDNS       bool
+	id          uint64
+	host        string
+	subTitle    string
+	secondaryA  string
+	secondaryB  string
+	routeOrStat string
+	latencyText string
+	trafficDown string
+	trafficUp   string
+}
+
+func (m *monitorState) pruneArchivedFiltered() {
+	if len(m.archivedConns) == 0 && len(m.archivedDNS) == 0 {
+		return
+	}
+	if m.tableMode == modeDNS && len(m.archivedDNS) > 0 {
+		kept := m.filtered[:0]
+		for _, recIdx := range m.filtered {
+			if !m.archivedDNS[m.dns[recIdx].id] {
+				kept = append(kept, recIdx)
+			}
+		}
+		m.filtered = kept
+		return
+	}
+	if m.tableMode == modeConnections && len(m.archivedConns) > 0 {
+		kept := m.filtered[:0]
+		for _, recIdx := range m.filtered {
+			if !m.archivedConns[m.conns[recIdx].id] {
+				kept = append(kept, recIdx)
+			}
+		}
+		m.filtered = kept
+	}
+}
+
+func (m *monitorState) openInspectorForRow(row int) {
+	id := m.recordIDAt(row)
+	if id == 0 {
+		return
+	}
+	m.syncSelectedRow(row)
+	m.inspectedID = id
+	m.inspectorOpen = true
+	if m.inspectorW <= 0 {
+		m.inspectorW = 340
+	}
+}
+
+func (m *monitorState) inspectedDetails() inspectedRecord {
+	if m.inspectedID == 0 {
+		return inspectedRecord{}
+	}
+	if m.inspectedID > 1_000_000 {
+		idx := int(m.inspectedID - 1_000_001)
+		if idx < 0 || idx >= len(m.dns) || m.dns[idx].id != m.inspectedID {
+			return inspectedRecord{}
+		}
+		rec := &m.dns[idx]
+		return inspectedRecord{
+			ok:          true,
+			isDNS:       true,
+			id:          rec.id,
+			host:        m.hostPool[rec.hostIdx],
+			subTitle:    "DNS query record",
+			secondaryA:  dnsTypeNames[rec.qtypeIdx],
+			secondaryB:  dnsResolvers[rec.resolverIdx],
+			routeOrStat: dnsStatusName[rec.status],
+			latencyText: formatLatency10(rec.latency10),
+			trafficDown: strconv.Itoa(int(rec.ttlSec)) + "s TTL",
+			trafficUp:   dnsResolvers[rec.resolverIdx],
+		}
+	}
+	idx := int(m.inspectedID - 1)
+	if idx < 0 || idx >= len(m.conns) || m.conns[idx].id != m.inspectedID {
+		return inspectedRecord{}
+	}
+	rec := &m.conns[idx]
+	return inspectedRecord{
+		ok:          true,
+		isDNS:       false,
+		id:          rec.id,
+		host:        m.hostPool[rec.hostIdx],
+		subTitle:    processNames[rec.procIdx],
+		secondaryA:  ruleLabels[rec.ruleIdx],
+		secondaryB:  fmt.Sprintf("%s · :%d", protoNames[rec.proto], rec.port),
+		routeOrStat: routeNames[rec.route],
+		latencyText: formatLatency10(rec.latency10),
+		trafficDown: formatTrafficKB(rec.downKB),
+		trafficUp:   formatTrafficKB(rec.upKB),
+	}
+}
+
+func (m *monitorState) archiveInspected() (id uint64, label string, isDNS bool, ok bool) {
+	det := m.inspectedDetails()
+	if !det.ok {
+		return 0, "", false, false
+	}
+	if det.isDNS {
+		if m.archivedDNS == nil {
+			m.archivedDNS = make(map[uint64]bool)
+		}
+		m.archivedDNS[det.id] = true
+	} else {
+		if m.archivedConns == nil {
+			m.archivedConns = make(map[uint64]bool)
+		}
+		m.archivedConns[det.id] = true
+	}
+	m.inspectorOpen = false
+	m.inspectedID = 0
+	m.syncSelectedRow(-1)
+	m.markFilterDirty()
+	m.ensureFiltered()
+	return det.id, det.host, det.isDNS, true
+}
+
+func (m *monitorState) restoreArchived(id uint64, isDNS bool) {
+	if isDNS {
+		delete(m.archivedDNS, id)
+	} else {
+		delete(m.archivedConns, id)
+	}
+	m.selectedID = id
+	m.markFilterDirty()
+	m.ensureFiltered()
+}
+
+func (m *monitorState) syncFindMatches(open bool, query string, caseSens, regexMode bool) int {
+	if !open || query == "" {
+		m.findCacheQuery = ""
+		m.findCacheLen = 0
+		m.findMatches = m.findMatches[:0]
+		return 0
+	}
+	if m.findCacheQuery == query &&
+		m.findCacheCase == caseSens &&
+		m.findCacheRegex == regexMode &&
+		m.findCacheMode == m.tableMode &&
+		m.findCacheLen == len(m.filtered) {
+		return len(m.findMatches)
+	}
+	m.findCacheQuery = query
+	m.findCacheCase = caseSens
+	m.findCacheRegex = regexMode
+	m.findCacheMode = m.tableMode
+	m.findCacheLen = len(m.filtered)
+	m.findMatches = m.findMatches[:0]
+
+	var re *regexp.Regexp
+	if regexMode {
+		pat := query
+		if !caseSens {
+			pat = "(?i)" + query
+		}
+		compiled, err := regexp.Compile(pat)
+		if err != nil {
+			return 0
+		}
+		re = compiled
+	}
+	needle := query
+	if !caseSens && !regexMode {
+		needle = strings.ToLower(query)
+	}
+
+	matchStr := func(s string) bool {
+		if re != nil {
+			return re.MatchString(s)
+		}
+		if caseSens {
+			return strings.Contains(s, needle)
+		}
+		return strings.Contains(strings.ToLower(s), needle)
+	}
+
+	for rowIdx, recIdx := range m.filtered {
+		if m.tableMode == modeDNS {
+			rec := &m.dns[recIdx]
+			if matchStr(m.hostPool[rec.hostIdx]) || matchStr(dnsResolvers[rec.resolverIdx]) || matchStr(dnsTypeNames[rec.qtypeIdx]) {
+				m.findMatches = append(m.findMatches, rowIdx)
+			}
+			continue
+		}
+		rec := &m.conns[recIdx]
+		if matchStr(m.hostPool[rec.hostIdx]) || matchStr(processNames[rec.procIdx]) || matchStr(ruleLabels[rec.ruleIdx]) {
+			m.findMatches = append(m.findMatches, rowIdx)
+		}
+	}
+	return len(m.findMatches)
+}
+
+func (m *monitorState) jumpToFindMatch(current int) {
+	if len(m.findMatches) == 0 || current < 0 || current >= len(m.findMatches) {
+		return
+	}
+	row := m.findMatches[current]
+	if row < 0 || row >= len(m.filtered) {
+		return
+	}
+	m.syncSelectedRow(row)
+	st := m.activeListState()
+	st.Choose(row)
+	st.ScrollIntoView(row)
 }

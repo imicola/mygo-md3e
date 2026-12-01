@@ -209,7 +209,6 @@ func (a *appState) mediaNowPlayingSection(c *ui.Context, th *md3e.Theme, cs toke
 			md3e.Surface(c, md3e.SurfaceOptions{
 				Color:      cs.SurfaceContainerLow,
 				ShapeScale: tokens.ShapeExtraLarge,
-				Hairline:   true,
 			}).Fill().Padding(16).Column().Gap(12).Children(func() {
 				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
@@ -294,7 +293,7 @@ func (a *appState) mediaNowPlayingSection(c *ui.Context, th *md3e.Theme, cs toke
 								a.media.customPaletteSeed = swCol
 								a.media.followCoverTheme = true
 								a.dirty = true
-								a.snack.Show(md3e.SnackbarOptions{
+								a.enqueueToast(md3e.SnackbarOptions{
 									Message: "Workbench theme seeded from " + hex,
 								})
 							}
@@ -336,7 +335,6 @@ func (a *appState) mediaVideoSection(c *ui.Context, cs tokens.ColorScheme) {
 	md3e.Surface(c, md3e.SurfaceOptions{
 		Color:      cs.SurfaceContainerLow,
 		ShapeScale: tokens.ShapeLargeIncreased,
-		Hairline:   true,
 	}).FillWidth().Padding(16).Column().Gap(12).Children(func() {
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Wrap().Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(10).MinWidth(0).Children(func() {
@@ -385,7 +383,6 @@ func (a *appState) mediaVideoSection(c *ui.Context, cs tokens.ColorScheme) {
 			md3e.Surface(c, md3e.SurfaceOptions{
 				Color:      cs.SurfaceContainerHigh,
 				ShapeScale: tokens.ShapeLarge,
-				Hairline:   true,
 			}).FillWidth().Padding(18).Row().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
 				md3e.Text(c, clip.title+" is playing in fullscreen theater overlay", tokens.BodyMedium).
 					TextColor(cs.OnSurfaceVariant)
@@ -460,7 +457,6 @@ func (a *appState) mediaGallerySection(c *ui.Context, cs tokens.ColorScheme) {
 	md3e.Surface(c, md3e.SurfaceOptions{
 		Color:      cs.SurfaceContainerLow,
 		ShapeScale: tokens.ShapeLargeIncreased,
-		Hairline:   true,
 	}).FillWidth().Padding(16).Column().Gap(14).Children(func() {
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Wrap().Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(10).MinWidth(0).Children(func() {
@@ -546,7 +542,7 @@ func (a *appState) mediaGallerySection(c *ui.Context, cs tokens.ColorScheme) {
 							onRetry = func() {
 								a.media.placeholderErrFixed = true
 								a.dirty = true
-								a.snack.Show(md3e.SnackbarOptions{Message: "Recovered " + art.title})
+								a.enqueueToast(md3e.SnackbarOptions{Message: "Recovered " + art.title})
 							}
 						}
 					}
@@ -555,7 +551,6 @@ func (a *appState) mediaGallerySection(c *ui.Context, cs tokens.ColorScheme) {
 				md3e.Surface(c.Key("gallery-card-"+art.id), md3e.SurfaceOptions{
 					Color:      tileBg,
 					ShapeScale: tokens.ShapeLarge,
-					Hairline:   true,
 				}).Padding(10).Column().Gap(10).Children(func() {
 					artIdx := idx
 					md3e.Image(c.Key("gallery-img-"+art.id), imgSrc, md3e.ImageOptions{
@@ -606,7 +601,7 @@ func (a *appState) mediaGallerySection(c *ui.Context, cs tokens.ColorScheme) {
 								a.media.customPaletteSeed = ui.Color{}
 								a.media.followCoverTheme = true
 								a.dirty = true
-								a.snack.Show(md3e.SnackbarOptions{
+								a.enqueueToast(md3e.SnackbarOptions{
 									Message: fmt.Sprintf("Theme seeded from %s (%s)", art.title, art.seedHex),
 								})
 							},

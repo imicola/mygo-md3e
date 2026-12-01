@@ -215,8 +215,8 @@ func (a *appState) docsReaderPane(c *ui.Context, th *md3e.Theme, cs tokens.Color
 							ShowLineNumbers: true,
 							Wrap:            true,
 							Disabled:        a.docs.streamFeeding,
-							Snackbar:        a.snack,
 							OnCopy: func(string) {
+								a.enqueueToast(md3e.SnackbarOptions{Message: "Copied markdown source"})
 								a.dirty = true
 							},
 						})
@@ -225,11 +225,11 @@ func (a *appState) docsReaderPane(c *ui.Context, th *md3e.Theme, cs tokens.Color
 							State:        &a.docs.docState,
 							Scroll:       &a.docs.docScroll,
 							HeadingRules: true,
-							Snackbar:     a.snack,
 							OnCopyCode: func(_ string, lang string) {
 								if lang == "" {
 									lang = "snippet"
 								}
+								a.enqueueToast(md3e.SnackbarOptions{Message: "Copied " + lang + " code"})
 								a.dirty = true
 							},
 							OnLink: func(url string) {
@@ -244,7 +244,7 @@ func (a *appState) docsReaderPane(c *ui.Context, th *md3e.Theme, cs tokens.Color
 									if !checked {
 										stateWord = "unchecked"
 									}
-									a.snack.Show(md3e.SnackbarOptions{
+									a.enqueueToast(md3e.SnackbarOptions{
 										Message: fmt.Sprintf("Task line %d %s", line, stateWord),
 									})
 								}
@@ -345,7 +345,7 @@ func (a *appState) docsReaderChrome(c *ui.Context, th *md3e.Theme, cs tokens.Col
 								if on {
 									a.docs.startStream(reduce)
 									if reduce {
-										a.snack.Show(md3e.SnackbarOptions{
+										a.enqueueToast(md3e.SnackbarOptions{
 											Message: "Revealed immediately (Reduce motion)",
 										})
 									}
@@ -422,7 +422,6 @@ func (a *appState) docsMetaHeader(c *ui.Context, cs tokens.ColorScheme, doc *doc
 	md3e.Surface(c, md3e.SurfaceOptions{
 		Color:      cs.SurfaceContainerLow,
 		ShapeScale: tokens.ShapeLarge,
-		Hairline:   true,
 	}).FillWidth().Padding(12, 16).Row().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Wrap().Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
@@ -586,7 +585,7 @@ func (a *appState) handleDocLink(c *ui.Context, th *md3e.Theme, reduce bool, url
 		if a.docs.selectDoc(docID) {
 			a.dirty = true
 			if doc := a.docs.activeDoc(); doc != nil {
-				a.snack.Show(md3e.SnackbarOptions{Message: "Opened " + doc.fileName})
+				a.enqueueToast(md3e.SnackbarOptions{Message: "Opened " + doc.fileName})
 			}
 			return
 		}
@@ -597,7 +596,7 @@ func (a *appState) handleDocLink(c *ui.Context, th *md3e.Theme, reduce bool, url
 		return
 	}
 	c.WriteClipboard(url)
-	a.snack.Show(md3e.SnackbarOptions{Message: "Copied link: " + url})
+	a.enqueueToast(md3e.SnackbarOptions{Message: "Copied link: " + url})
 	_ = th
 	_ = reduce
 }
