@@ -352,6 +352,17 @@ MD3E 将动效分为 **Spatial（空间：位移、缩放、尺寸、圆角、�
 - **关键帧自动化测试契约**：
   - 使用 `ui.NewTester` 在无文字纯色实心面板上按绝对时刻 `t = 0, D/4, D/2, 3D/4, D` 步进差值采样，反推合成 alpha（容差 ±2 码值）与像素包围盒（容差 ±1px），校验曲线四分点（`O: 0.607/0.878/0.975`、`I: 0.099/0.325/0.630`、`S: 0.448/0.814/0.962`）、弹簧上界（`ζ=0.8` 约 1.52%、`ζ=0.6` 约 9.48%）、逻辑关闭瞬间控件/Tab/A11y 不可激活、纯 Hover 零树重建、以及 `ReduceMotion`（主题级/系统级/中途切换）零残留定时器。
 
+### 12.5 第三波原生交互原语规范（M22 基线）
+- **虚拟网格与树表（`GridView` / `OutlineTable[K]`）**：
+  - `GridView` 封装 `ui.GridView` + `*ui.GridState`，支持万级项视口虚拟化、`ItemKey` 跨插入/重排状态稳定、二维方向键与多选（`ui.Selector`）、拖拽重排与 `DrawOver` 态层/涟漪；
+  - `OutlineTable[K]` 复用 `datatable.go` 共享表容器与 `dataTableTrack` 缓存机制，包装泛型 `ui.OutlineTable` + `*ui.OutlineState[K]`，支持 `OutlineRow` 缩进竖线、`RoundRows`、列宽排序及与 `EditableText` 的 `F2`/单选重命名焦点闭环。
+- **专业数值、内联文本与色彩输入（`NumberInput` / `Stepper` / `EditableText` / `ColorWell` / `ColorPicker`）**：
+  - `NumberInput` 与 `Stepper` 绑定 `*float64`、`[lo, hi]` 钳位与 `step` 步进，支持 `TabularNums` 等宽数字、前缀/后缀单位（仅作用于显示/输入）、长按连续步进与独立加减禁用态；
+  - `EditableText` 桥接 `ui.EditableText`，双态字体与 `OnChanged` 提交闭环，独立场景双击/`Enter` 全选基名，`VirtualList`/`DataTable`/`OutlineTable` 内 `F2` 触发并在提交/取消时归还列表焦点；
+  - `ColorPicker` / `ColorWell` 复用上游 HSVA/Hex `ui.ColorPicker` 并派生 5 档 HCT Tonal Ramp（Tone 20/40/60/80/90 缓存），`ColorWell` 通过 `Popover`（L2 `180ms O` / `130ms I`）展开完整选色器，与 `FormField` 无缝集成。
+- **类型化拖放与 OS 文件拖入（`DropZone[T]` / `FileDropZone` / `PaintDropInsertionLine`）**：
+  - 严格隔离进程内类型化 `ui.Drop[T]`（禁止跨窗伪造）与系统文件 `Element.DroppedFiles()`（按后缀过滤），提供统一虚线/Primary 强调态层与端帽插入指示线，支持 `Disabled` 与非有限尺寸防御。
+
 
 
 

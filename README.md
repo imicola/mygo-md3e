@@ -146,6 +146,9 @@ Key conventions:
 ├── combobox.go        # Combobox (strict draft isolation/blur rollback), Autocomplete & TokenField (Query/snapshot OnChanged)
 ├── disclosure.go      # Collapsible & Accordion (SingleOpen, focus evacuation, AccessHidden & theme ReduceMotion fallback)
 ├── form.go            # Form (>=600/<600 responsive layout & Dirty bar), FormField & SettingsGroup
+├── numberinput.go     # NumberInput & Stepper (*float64 range bounds, TabularNums, hold-repeat & units)
+├── editabletext.go    # EditableText (ui.EditableText wrapper with inline rename & list F2 focus return)
+├── colorpicker.go     # ColorPicker & ColorWell (ui.ColorPicker HSVA/Hex + 5-stop HCT tonal swatches & L2 Popover)
 ├── popover.go         # Popover (ui.PopoverBase wrapper, per-instance host key, nested exit cascade & L2 Flip motion)
 ├── sidesheet.go       # SideSheet (Standard SplitSecond inline resizing with Modal L3 auto-downgrade & focus return)
 ├── kbd.go             # KeyChord, FormatKeyChord & non-interactive Kbd shortcut cap
@@ -170,10 +173,13 @@ Key conventions:
 ├── tiles.go           # SwitchCard & ActionTile
 ├── feedback_extra.go  # Skeleton, EmptyState, Banner
 ├── virtuallist.go     # VirtualList (ui.List virtualization + DrawOver state layers & ripples)
+├── gridview.go        # GridView (ui.GridView 100K virtualized card grid, 2D arrow navigation & reorder)
 ├── datatable.go       # DataTable, DataTableCellText, ApplyDataTableMenuActions (ui.Table wrapper)
+├── outlinetable.go    # OutlineTable[K] (generic ui.OutlineTable hierarchical multi-column tree table)
 ├── treeview.go        # TreeView (ui.TreeBase wrapper + indent guides & spring disclosure)
 ├── breadcrumb.go      # Breadcrumb (responsive path bar + MoreHoriz overflow dropdown menu)
 ├── pagination.go      # Pagination (1-based pill bar + TabularNums & window ellipsis folding)
+├── dropzone.go        # DropZone[T], FileDropZone & PaintDropInsertionLine (typed in-app & OS file drop targets)
 ├── image.go           # Local/SVG Image with shape clipping, smooth fade-in, Skeleton & retry slots
 ├── media/             # Optional extension subpackage: NetImage, ImageLightbox, VideoPlayer, AudioPlayerCard, MiniPlayer
 ├── charts/            # Optional extension subpackage: RingBuffer, AreaSparkline, StackedProgress, MetricCard, LineChart, BarChart, DonutChart
@@ -181,9 +187,9 @@ Key conventions:
 ├── codeview/          # Optional extension subpackage: ThemeFromMD3E, FontFromMD3E, ScrollbarFromMD3E, ApplyToEditor, ApplyToDiff
 ├── docs/              # Architecture guide & MD3E specification baseline
 └── examples/
-    ├── gallery/       # Full interactive showcase application (part of root module)
+    ├── gallery/       # Full interactive showcase application (including Workspace & Motion Choreography labs)
     ├── desktop-demo/  # PulseDesk compact desktop workstation example
-    ├── workbench/     # Phase 2 multi-scenario workbench (M15.3.a Monitor + M15.3.b Media & Gallery Studio + M15.3.c Docs Workbench)
+    ├── workbench/     # Flagship borderless multi-workspace app (Nebula SurfaceNeutral + Monitor / Media / Docs / Settings)
     └── m2-demo/       # Standalone M1–M2 tokens/motion/shape preview module
 ```
 
@@ -240,6 +246,7 @@ Dependencies are strictly acyclic: `tokens` -> `motion` -> `shape` -> root `md3e
 | Chips | `AssistChip`, `SuggestionChip`, `FilterChip`, `InputChip`, `ChipGroup` |
 | TextField, TextArea & Search Inputs | `TextField`, `TextArea`, `SearchField`, `SearchBar` |
 | Select, Combobox, Autocomplete & Tokens | `Select`, `Combobox`, `Autocomplete`, `TokenField` |
+| Numbers, Inline Rename & Color Inputs | `NumberInput`, `Stepper`, `EditableText`, `ColorPicker`, `ColorWell` |
 | Disclosures & Responsive Forms | `Collapsible`, `Accordion`, `Form`, `FormField`, `SettingsGroup` |
 
 ### Progress & Feedback
@@ -268,9 +275,10 @@ Dependencies are strictly acyclic: `tokens` -> `motion` -> `shape` -> root `md3e
 | Code Editor & Diff Theme Bridge (`codeview`) | `codeview.ThemeFromMD3E`, `codeview.FontFromMD3E`, `codeview.ScrollbarFromMD3E`, `codeview.ApplyToEditor`, `codeview.ApplyToDiff`, `codeview.ConfigureEditor` |
 | Cards & Divider | `ElevatedCard`, `FilledCard`, `OutlinedCard`, `Card`, `Divider` |
 | Quick Toggle & Action Tiles | `SwitchCard`, `ActionTile` |
-| Expressive Segmented List & Virtualized Data | `List`, `ListItem`, `VirtualList`, `DataTable`, `DataTableCellText`, `ApplyDataTableMenuActions` |
+| Expressive Segmented List & Virtualized Data | `List`, `ListItem`, `VirtualList`, `GridView`, `DataTable`, `OutlineTable`, `DataTableCellText`, `ApplyDataTableMenuActions` |
 | Navigation Bar / Rail / Sidebar / Drawer | `NavigationBar`, `NavigationRail` (`IconOnlyWidth`, `ShowToggle`, `Footer`), `NavigationSidebar` (`NavGroup`, `NavItem`), `NavigationDrawer` |
 | Hierarchical Tree, Breadcrumb & Pagination | `TreeView` (`TreeNode`, `TreeViewOptions`), `Breadcrumb` (`BreadcrumbItem`, `BreadcrumbOptions`), `Pagination` (`PaginationOptions`) |
+| Typed & OS File Drop Targets | `DropZone`, `FileDropZone`, `PaintDropInsertionLine` |
 | Page Transition & Routing | `PageTransition`, `AnimatedContent`, `RouterView`, `HistoryButtons`, `Link` |
 | Sliding-Indicator, Pill & Document Tabs | `PrimaryTabs`, `SecondaryTabs`, `PillTabs`, `SegmentedTabs`, `TabStrip` (`DocumentTab`) |
 | Carousel (Hero / MultiBrowse / Uncontained) | `Carousel` |

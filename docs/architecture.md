@@ -74,6 +74,9 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── combobox.go             # M20.2b: Combobox（草稿隔离与失焦回滚）、Autocomplete（自由提交）与 TokenField（Query/切片快照）
 ├── disclosure.go           # M20.3a: Collapsible & Accordion（SingleOpen、焦点撤离、AccessHidden 与主题级静态 ReduceMotion 分支）
 ├── form.go                 # M20.3b: Form（>=600/<600 同键响应式重构与 Dirty 事务条）、FormField & SettingsGroup
+├── numberinput.go          # M22.1: NumberInput 与 Stepper（*float64 [lo,hi] 步进、TabularNums、长按连续步进与前缀/后缀）
+├── editabletext.go         # M22.1: EditableText（基于 ui.EditableText 的双击/F2 就地重命名与行焦点归还）
+├── colorpicker.go          # M22.1: ColorPicker & ColorWell（复用 ui.ColorPicker HSVA/Hex + 5 档 HCT 色阶与 L2 Popover）
 ├── popover.go              # M21.1a: Popover（ui.PopoverBase 桥接、每实例宿主键、嵌套退出传播与 L2 Flip 动效）
 ├── sidesheet.go            # M21.1b: SideSheet（Standard SplitSecond 响应式降级 L3 Modal、宽幅保留与焦点归还）
 ├── kbd.go                  # M21.2a: KeyChord、FormatKeyChord 与非交互 Kbd 键帽（不注册重复热键）
@@ -113,10 +116,13 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── tiles.go                # M10: SwitchCard（Key 隔离防双切）与 ActionTile（RTL 自适应箭头）
 ├── feedback_extra.go       # M10: Skeleton（Tonal 柔和脉冲骨架屏）、EmptyState 与 Banner
 ├── virtuallist.go          # M11: VirtualList（基于 ui.List 的万级虚拟化列表与 DrawOver 态层/涟漪）
-├── datatable.go            # M11: DataTable、DataTableCellText 与 ApplyDataTableMenuActions（基于 ui.Table）
+├── gridview.go             # M22.1: GridView（基于 ui.GridView 的万级虚拟化卡片网格、二维导航与拖拽重排）
+├── datatable.go            # M11/M22: DataTable、DataTableCellText、ApplyDataTableMenuActions 与共享表缓存（基于 ui.Table）
+├── outlinetable.go         # M22.1: OutlineTable[K]（基于泛型 ui.OutlineTable 与共享表核的层级大纲树表）
 ├── treeview.go             # M11: TreeView（基于 ui.TreeBase 的缩进引导线、弹簧旋转折叠箭头与本地展开态回退）
 ├── breadcrumb.go           # M11: Breadcrumb（响应式路径面包屑与 MoreHoriz 溢出下拉菜单）
 ├── pagination.go           # M11: Pagination（1-based 胶囊分页条、TabularNums 与 MaxButtons 槽位上限）
+├── dropzone.go             # M22.1: DropZone[T]、FileDropZone 与 PaintDropInsertionLine（进程内拖放与 OS 文件拖入）
 ├── image.go                # M12: Image（根包局部/SVG 图像，形状裁切、Fade-In、Skeleton 与 Error/Retry）
 ├── media/                  # M12: 业务扩展子包（按需引入，零侵入根包）
 │   ├── helpers.go          # media 包内动画、数值防御与文本回退辅助函数
@@ -181,12 +187,19 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── toast_test.go           # M21.3: ToastStack 3 条上限/溢出/Hover+Focus 暂停/后台到期/Undo/RTL 物理锚点与 PostSnackbar 测试
 ├── confirm_dialog_test.go  # M21.3: ConfirmDialog 危险态/回调隔离与 PromptDialog 草稿隔离/Validate/160ms Curve I 关键帧测试
 ├── m21_visual_board_test.go # M21: Workspace（SideSheet+FindBar+Kbd+ToastStack）、CommandPalette 与 PromptDialog 视觉画板导出
+├── gridview_test.go        # M22.1: GridView 万级虚拟化、ItemKey 稳定选区、二维方向键与拖拽重排测试
+├── outlinetable_test.go    # M22.1: OutlineTable[K] 树表虚拟化、展开折叠、缩进线、排序与 RTL 测试
+├── numberinput_test.go     # M22.1: NumberInput / Stepper 越界钳位、长按步进与 FormField 集成测试
+├── editabletext_test.go    # M22.1: EditableText 双击基名全选、Enter/Blur 提交、Escape 取消与行 F2 焦点归还测试
+├── colorpicker_test.go     # M22.1: ColorPicker / ColorWell 5 档 HCT 样块、L2 Popover 开关与 Hex 校验测试
+├── dropzone_test.go        # M22.1: DropZone[T] / FileDropZone 拖入扩展名过滤、Disabled 拦截与插入线像素测试
+├── m22_visual_board_test.go # M22: M22.1 第三波原生组件亮/暗/高对比展示画板导出（受环境变量门控）
 ├── golden_test.go          # 纯几何 Golden 视觉基线测试（testdata/）
 └── examples/
     ├── m2-demo/            # M2: 独立可运行的令牌/动效/形状预览模块
     ├── desktop-demo/       # M9–M10: PulseDesk 紧凑桌面工作站示例
-    ├── workbench/          # M15.3: 多场景旗舰工作台（M15.3.a 实时监控仪表盘 + M15.3.b 媒体与图库中心 + M15.3.c 文档与知识工作台）
-    └── gallery/            # M8: 交互式 MD3E 全量演示与主题/动效/形状游乐场
+    ├── workbench/          # M15.3/M22.2: 无框旗舰桌面工作台（Nebula SurfaceNeutral、TabStrip/RouterView/SideSheet/CommandPalette/FindBar/Form/ToastStack）
+    └── gallery/            # M8/M22.2: 交互式 MD3E 全量演示（含 Desktop Shell & Workspace 与 Motion Choreography 实验室）
 ```
 
 ---

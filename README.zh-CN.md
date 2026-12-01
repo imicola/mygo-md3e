@@ -146,6 +146,9 @@ func main() {
 ├── combobox.go        # Combobox（草稿隔离与失焦回滚）、Autocomplete（自由提交）与 TokenField（Query/切片快照）
 ├── disclosure.go      # Collapsible 与 Accordion（SingleOpen、焦点撤离、AccessHidden 与主题级静态 ReduceMotion 分支）
 ├── form.go            # Form（>=600/<600 响应式同键切换与 Dirty 事务栏）、FormField 与 SettingsGroup
+├── numberinput.go     # NumberInput 与 Stepper（*float64 范围步进、TabularNums、长按连续步进与单位）
+├── editabletext.go    # EditableText（基于 ui.EditableText 的双击/F2 就地重命名与行焦点归还）
+├── colorpicker.go     # ColorPicker 与 ColorWell（复用 ui.ColorPicker HSVA/Hex + 5 档 HCT 样块与 L2 Popover）
 ├── popover.go         # Popover（ui.PopoverBase 桥接、每实例宿主键、嵌套退出传播与 L2 Flip 动效）
 ├── sidesheet.go       # SideSheet（Standard SplitSecond 内联分栏与 L3 Modal 自动降级/焦点归还）
 ├── kbd.go             # KeyChord、FormatKeyChord 与非交互 Kbd 快捷键帽
@@ -170,10 +173,13 @@ func main() {
 ├── tiles.go           # SwitchCard 与 ActionTile
 ├── feedback_extra.go  # Skeleton、EmptyState 与 Banner
 ├── virtuallist.go     # VirtualList（基于 ui.List 的虚拟化列表与 DrawOver 态层/涟漪）
+├── gridview.go        # GridView（基于 ui.GridView 的万级虚拟化卡片网格、二维导航与拖拽重排）
 ├── datatable.go       # DataTable、DataTableCellText 与 ApplyDataTableMenuActions（基于 ui.Table）
+├── outlinetable.go    # OutlineTable[K]（基于泛型 ui.OutlineTable 与共享表核的层级大纲树表）
 ├── treeview.go        # TreeView（基于 ui.TreeBase 的缩进竖线与弹簧旋转折叠箭头）
 ├── breadcrumb.go      # Breadcrumb（响应式路径面包屑与 MoreHoriz 溢出下拉菜单）
 ├── pagination.go      # Pagination（1-based 胶囊分页条、TabularNums 与窗口省略号折叠）
+├── dropzone.go        # DropZone[T]、FileDropZone 与 PaintDropInsertionLine（进程内拖放与 OS 文件拖入）
 ├── image.go           # 本地/SVG 图像组件 Image（异形裁切、平滑淡入、Skeleton 与 Error/Retry 占位）
 ├── media/             # 按需媒体扩展子包：NetImage、ImageLightbox、VideoPlayer、AudioPlayerCard、MiniPlayer
 ├── charts/            # 按需图表扩展子包：RingBuffer、AreaSparkline、StackedProgress、MetricCard、LineChart、BarChart、DonutChart
@@ -181,9 +187,9 @@ func main() {
 ├── codeview/          # 按需代码视图主题桥接：ThemeFromMD3E、FontFromMD3E、ScrollbarFromMD3E、ApplyToEditor、ApplyToDiff
 ├── docs/              # 架构设计规范与 MD3E 技术规格基线
 └── examples/
-    ├── gallery/       # 全量交互式展示画廊（属于根模块）
+    ├── gallery/       # 全量交互式展示画廊（含 Workspace 桌面骨架与 Motion 动效实验室）
     ├── desktop-demo/  # PulseDesk 桌面工作站示例
-    ├── workbench/     # 第二阶段多场景旗舰工作台（M15.3.a 监控仪表盘 + M15.3.b 媒体与图库中心 + M15.3.c 文档与知识工作台）
+    ├── workbench/     # 旗舰无框多工作区桌面应用（Nebula SurfaceNeutral + Monitor / Media / Docs / Settings）
     └── m2-demo/       # M1–M2 令牌/动效/形状独立演示模块
 ```
 
@@ -240,6 +246,7 @@ func main() {
 | Chips | `AssistChip`、`SuggestionChip`、`FilterChip`、`InputChip`、`ChipGroup` |
 | 文本框与搜索输入 | `TextField`、`TextArea`、`SearchField`、`SearchBar` |
 | 选择、组合框、补全与标签输入 | `Select`、`Combobox`、`Autocomplete`、`TokenField` |
+| 数值步进、就地重命名与选色 | `NumberInput`、`Stepper`、`EditableText`、`ColorPicker`、`ColorWell` |
 | 折叠面板与响应式表单 | `Collapsible`、`Accordion`、`Form`、`FormField`、`SettingsGroup` |
 
 ### 指示器与反馈
@@ -268,9 +275,10 @@ func main() {
 | 代码编辑器与 Diff 主题桥接（`codeview`） | `codeview.ThemeFromMD3E`、`codeview.FontFromMD3E`、`codeview.ScrollbarFromMD3E`、`codeview.ApplyToEditor`、`codeview.ApplyToDiff`、`codeview.ConfigureEditor` |
 | Card 与 Divider | `ElevatedCard`、`FilledCard`、`OutlinedCard`、`Card`、`Divider` |
 | 卡片式快捷开关与操作行 | `SwitchCard`、`ActionTile` |
-| Expressive 分段与虚拟化列表/数据表 | `List`、`ListItem`、`VirtualList`、`DataTable`、`DataTableCellText`、`ApplyDataTableMenuActions` |
+| Expressive 分段与虚拟化列表/网格/数据表 | `List`、`ListItem`、`VirtualList`、`GridView`、`DataTable`、`OutlineTable`、`DataTableCellText`、`ApplyDataTableMenuActions` |
 | 导航组件 | `NavigationBar`、`NavigationRail`（`IconOnlyWidth`、`ShowToggle`、`Footer`）、`NavigationSidebar`（`NavGroup`、`NavItem`）、`NavigationDrawer` |
 | 层级树、面包屑与分页条 | `TreeView`（`TreeNode`、`TreeViewOptions`）、`Breadcrumb`（`BreadcrumbItem`、`BreadcrumbOptions`）、`Pagination`（`PaginationOptions`） |
+| 类型化拖放与 OS 文件拖入 | `DropZone`、`FileDropZone`、`PaintDropInsertionLine` |
 | 页面过渡与路由历史导航 | `PageTransition`、`AnimatedContent`、`RouterView`、`HistoryButtons`、`Link` |
 | 滑动指示器、胶囊与多文档 Tabs | `PrimaryTabs`、`SecondaryTabs`、`PillTabs`、`SegmentedTabs`、`TabStrip`（`DocumentTab`） |
 | Carousel（Hero / MultiBrowse / Uncontained） | `Carousel` |

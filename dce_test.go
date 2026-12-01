@@ -80,6 +80,11 @@ func main() {
 		module + ".FindBar",
 		module + ".ToastStack", module + ".PostSnackbar",
 		module + ".ConfirmDialog", module + ".PromptDialog",
+		module + ".GridView", module + ".OutlineTable",
+		module + ".NumberInput", module + ".Stepper",
+		module + ".EditableText",
+		module + ".ColorPicker", module + ".ColorWell",
+		module + ".DropZone", module + ".FileDropZone", module + ".PaintDropInsertionLine",
 	}
 	for _, entry := range shape.All() {
 		forbidden = append(forbidden, module+"/shape."+entry.Name)

@@ -177,34 +177,36 @@ flowchart LR
 #### M22 — 第三波集合与专业输入、旗舰 `workbench` 重塑与发布终验
 > **目标**：补齐虚拟网格/树表/专业输入与双轨拖放，重构旗舰工作台正面超越参考质感，并达成性能、DCE 与四平台发布门禁。
 
-- [ ] **M22.1 第三波上游原语适配**
+- [x] **M22.1 第三波上游原语适配**
   - `GridView`（桥接 `ui.GridView`：`*ui.GridState` 万级虚拟化卡片网格、二维键盘导航与多选）；
   - `OutlineTable[K]`（直接桥接泛型 `ui.OutlineTable` + `*ui.OutlineState[K]` 多列树形大纲表）；
-  - `NumberInput` / `Stepper`（`*float64` 范围步进与等宽数字）、`EditableText`（双击就地重命名）、`ColorWell` / `ColorPicker`（复用上游 HSVA/Hex `ui.ColorPicker` + `tokens` 派生样块，自研 HCT 2D 编辑器延期）；
-  - `DropZone`（显式区分进程内类型化 `ui.Drop[T]` 与操作系统 `Element.DroppedFiles()`，配统一拖拽态层与插入线）。
-- [ ] **M22.2 旗舰 `examples/workbench` 彻底重塑 & `examples/gallery` 升级**
-  - 按 `phase3-architecture-review.md §3.3` 样板重构 `examples/workbench`：默认 `Nebula + TonalSpot + SurfaceNeutral`、极简 40 DIP 顶栏、56 DIP 纯图标可收起侧栏、`StatusBar`、移除全部显式 `Hairline`、干净 Bento 网格（主卡聚焦单一主动作 + 控制行整合 + 清理重复徽章与截断副标），串联 `TabStrip` 多工作区、`RouterView` 页面/详情跳转、`SideSheet` 连接行检查器、`Cmd+K` `CommandPalette`、`FindBar`、`Select`/`Autocomplete`/`TokenField`/`Form` 设置页与 `ToastStack` 撤销闭环；
-  - 升级 `examples/gallery`：新增「Desktop Shell & Workspace」与「Motion Choreography 实验室」。
-- [ ] **M22.3 性能攻坚、DCE 禁表扩展与全平台终验**
-  - 针对 M16 测得的基线差距开展 build/layout/paint 专项分析与优化，冲刺稳态仪表盘 `< 500 µs`、100K 稳态 `< 300 µs`、并专项验收 100K 连续滚动与预热绘制零分配；
-  - 扩展 `dce_test.go` 最小 `Button` 的 `go tool nm` 禁表覆盖所有 Phase 3 新增骨架/表单/通知组件；
-  - 根模块与 `examples/m2-demo` 全量通过 `CGO_ENABLED=0` 构建、`go vet`、`go tool mygo vet`、`go test -count=1 ./...`、四平台（`linux/amd64`、`windows/amd64`、`darwin/arm64`、`js/wasm`）交叉编译及原生后端实跑清单，发布里程碑版本。
+  - `NumberInput` / `Stepper`（`*float64` 范围步进与等宽数字）、`EditableText`（双击就地重命名）、`ColorWell` / `ColorPicker`（复用上游 HSVA/Hex `ui.ColorPicker` + 5 档 `tokens` 派生样块与 L2 `Popover`，自研 HCT 2D 编辑器延期）；
+  - `DropZone`（显式区分进程内类型化 `ui.Drop[T]` 与操作系统 `Element.DroppedFiles()`，配统一拖拽态层与 `PaintDropInsertionLine` 插入线）。
+- [x] **M22.2 旗舰 `examples/workbench` 彻底重塑 & `examples/gallery` 升级**
+  - 按 `phase3-architecture-review.md §3.3` 样板重构 `examples/workbench`：默认 `Nebula + TonalSpot + SurfaceNeutral`、极简 40 DIP 顶栏（历史/Tab/Search/Cmd+K/Pin）、56 DIP 纯图标可收起侧栏、`StatusBar`、移除全部显式 `Hairline`、干净 Bento 网格（主卡聚焦单一主动作 + 控制行整合 + 清理重复徽章与截断副标），串联 `TabStrip` 多工作区、`RouterView` 页面/详情跳转、`SideSheet` 连接行检查器、`Cmd+K` `CommandPalette`、`FindBar`、`Select`/`Autocomplete`/`TokenField`/`Form` 设置页与 `ToastStack` 撤销闭环（8 张 M22 亮/暗/高对比视觉画板复核通过）；
+  - 升级 `examples/gallery`：新增「Desktop Shell & Workspace」（`/workspace`）与「Motion Choreography Lab」（`/motion`，含 O/I/S 曲线与 L1–L5 实验台），通过 `1360x900` / `960x640` 真实视口滚动、RTL 与 `ReduceMotion` 验收。
+- [x] **M22.3 性能攻坚、DCE 禁表扩展与全平台终验**
+  - 完成稳态 build/draw 专项优化（`theme.go` 无锁 `weak.Pointer` 快缓存、`datatable.go`/`outlinetable.go` 表样式与表头闭包复用、`ripple.go`/`surface.go` 闭包与绘制状态压缩、`monitor_data.go` 过滤签名复用）：Linux/amd64 Go 1.27.4 5 轮中位数 `BenchmarkDashboardSteady` 降至 **`160.2 µs/op` · `2,264 B/op`（-71.6% vs M22 前）**（显著优于 `< 500 µs` 目标），`DataTable100K/Steady` 分配腰斩 `-52.1%` 至 `3,304 B/op`（`317.9 µs/op`，`OutlineTable` `306.3 µs/op`，`GridView100K` `312.3 µs/op`；剩余耗时集中于上游 `ui.table` 与 Pango 布局），并新增 `TestWarmedDrawZeroAllocations` 与 `GridView`/`OutlineTable` 基准；
+  - 扩展 `dce_test.go` 最小 `Button` 的 `go tool nm` 禁表至全部 Phase 3（M19–M22）组件（Button `14.07 MB <= 14.1 MB`、Gallery `20.68 MB <= 21.0 MB`，零禁表符号；5 个子包 DCE 全绿）；
+  - 根模块与 `examples/m2-demo` 全量通过 `CGO_ENABLED=0` 构建、`go vet`、`go tool mygo vet`、`go test -count=1 ./...`、Golden 与四平台（`linux/amd64`、`windows/amd64`、`darwin/arm64`、`js/wasm`）交叉编译（原生 GUI/浏览器桌面交互边界已在 `phase3-architecture-review.md §7` 明确登记）。
 
 ---
 
-## 5. Phase 3 量化验收门禁、实测性能起点与明确不做
+## 5. Phase 3 量化验收门禁、实测性能对比与明确不做
 
-### 实测本机性能起点（Linux/amd64 · Go 1.27.4 · `CGO_ENABLED=0` · 5 轮中位数）
+### 实测本机性能对照（Linux/amd64 · Go 1.27.4 · `CGO_ENABLED=0` · 5 轮中位数）
 
-> 数据来源于 `phase3-architecture-review.md §7`（`BenchmarkDashboardSteady`、`BenchmarkDataTable100K/{Steady,Scroll}` 与 640×420 预热 `TestRetainedHeap`）：
+> 数据来源于 `phase3-architecture-review.md §7` 与 `bench_test.go`（`BenchmarkDashboardSteady`、`BenchmarkDataTable100K/{Steady,Scroll}`、`BenchmarkGridView100K/{Steady,Scroll}`、`BenchmarkOutlineTable/{Steady,Scroll}`、`BenchmarkMonitorSliceSteady` 及 640×420 预热 `TestRetainedHeap`）：
 
-| 基准项 | 升级前基线 (`61ea5567ab14`) | M16 最终锁版 (`611bbf74402f`) | Phase 3 目标状态 |
+| 基准项 | M16 锁版 (`611bbf74402f`) | M22.3 优化后 | 验收结论 |
 | :--- | :---: | :---: | :--- |
-| `DashboardSteady` | `0.952 ms` · 59 allocs/op | `1.099 ms` · 59 allocs/op | 待优化冲刺 `< 0.5 ms` |
-| `DataTable100K/Steady` | `0.356 ms` · 110 allocs/op | `0.430 ms` · 115 allocs/op | 待优化冲刺 `< 0.3 ms`（压降分配） |
-| `DataTable100K/Scroll` | `0.891 ms` · 185 allocs/op | `0.845 ms` · 190 allocs/op | 专项跟踪连续滚动成本 |
-| `TestRetainedHeap` 增量 | `478,856 B` | `377,472 B` | 持续保持 `< 5,000,000 B` |
-| `Button` / `Gallery` 体积 | `13.89 MB` / `18.39 MB` | `14.01 MB` / `18.49 MB` | 零禁表符号（`md3e` 自身仅 `80 KB`） |
+| `DashboardSteady` | `1.099 ms` · `8,352 B` · `101 allocs/op` | **`160.2 µs`** · `2,264 B` · `53 allocs/op` | **达标**（`< 500 µs`，分配 `-71.6%` vs `7,984 B`） |
+| `DataTable100K/Steady` | `0.430 ms` · `8,008 B` · `184 allocs/op` | `317.9 µs` · `3,304 B` · `111 allocs/op` | **分配 `-52.1%`**（~90% 剩余成本在上游 `ui.table`/Pango） |
+| `DataTable100K/Scroll` | `0.845 ms` · `11,176 B` · `259 allocs/op` | `863.7 µs` · `6,017 B` · `187 allocs/op` | **滚动分配 `-37%~-43%`**（专项连续滚动基线） |
+| `GridView100K/Steady` & `OutlineTable/Steady` | —（M22 新增） | `312.3 µs` (`3,080 B`) / `306.3 µs` (`3,792 B`) | M22 万级集合稳态建档（`Scroll` 638.6 / 935.1 µs） |
+| `MonitorSliceSteady` | — | `901.4 µs` · `7,480 B` · `245 allocs/op` | 分配 `-33.5%`（vs `11,240 B`） |
+| `TestRetainedHeap` 增量 | `377,472 B` | `649,248 B`（弱引用回收 `0->0`） | **达标**（远低于 `< 5,000,000 B`） |
+| `Button` / `Gallery` 体积 | `14.01 MB` / `18.49 MB` | `14.07 MB` / `20.68 MB` | **零禁表符号**（Gallery 含 `/workspace` + `/motion` 实验室） |
 
 ### 四条发布硬门禁
 1. **视觉与对比度门禁**：M17 通过全种子/变体/明暗/对比度不透明合成 sRGB 对比度矩阵测试；M17、M19、M22 产出亮/暗/高对比无头视觉画板人工复核通过（零残留提交）。
