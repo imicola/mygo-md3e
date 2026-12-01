@@ -16,6 +16,9 @@ type MenuItem struct {
 	Icon IconDraw
 	// Shortcut is shown at the row's end, as "⌘C"; it is a hint only.
 	Shortcut string
+	// ShortcutChord optionally formats a platform-aware shortcut hint at the
+	// row's end when Shortcut is empty (display only; never registers hotkeys).
+	ShortcutChord KeyChord
 	// Separator draws a divider instead of a row.
 	Separator bool
 	// Checkable makes the row a check box item showing Checked.
@@ -378,8 +381,12 @@ func styleMenuRow(c *ui.Context, th *Theme, row ui.Element, item *MenuItem, chev
 		txt := ui.Text(c, item.Label).NoWrap().Grow(1)
 		applyTypeStyleWithTheme(th, txt, tokens.LabelLarge)
 		txt.TextColor(ink)
-		if item.Shortcut != "" {
-			short := ui.Text(c, item.Shortcut).NoWrap().Shrink(0)
+		shortcutText := item.Shortcut
+		if shortcutText == "" && item.ShortcutChord.Key != ui.KeyUnknown {
+			shortcutText = FormatKeyChord(item.ShortcutChord)
+		}
+		if shortcutText != "" {
+			short := ui.Text(c, shortcutText).NoWrap().Shrink(0)
 			applyTypeStyleWithTheme(th, short, tokens.LabelSmall)
 			short.TextColor(subInk)
 		}

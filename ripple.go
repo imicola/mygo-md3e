@@ -516,6 +516,9 @@ func attachOverlayFeedbackWithTheme(c *ui.Context, th *Theme, el ui.Element, wit
 		}
 		pressed := el.Pressed()
 		focused := el.FocusVisible()
+		if st.focusHandle != nil && el.Focused() {
+			recordFocusTrigger(st.srv, st.focusHandle)
+		}
 
 		if withRipple {
 			if pressed {

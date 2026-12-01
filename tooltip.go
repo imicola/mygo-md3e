@@ -14,6 +14,10 @@ type PlainTooltipOptions struct {
 	// Description is the help text assistive technology reads after the
 	// anchor's name; text when empty.
 	Description string
+	// ShortcutChord optionally displays a non-interactive Kbd shortcut pill
+	// beside the tooltip label and includes its spoken name in Description when
+	// Description is empty.
+	ShortcutChord KeyChord
 }
 
 // PlainTooltip shows text in a Material Design 3 plain tooltip beside anchor
@@ -46,8 +50,12 @@ func PlainTooltip(c *ui.Context, anchor ui.Element, text string, opts ...PlainTo
 	}
 
 	desc := o.Description
+	_, chordSpoken := formatKeyChordWithSpoken(o.ShortcutChord)
 	if desc == "" {
 		desc = text
+		if desc != "" && chordSpoken != "" {
+			desc += " (" + chordSpoken + ")"
+		}
 	}
 	if desc != "" {
 		anchor.Description(desc)
@@ -57,15 +65,26 @@ func PlainTooltip(c *ui.Context, anchor ui.Element, text string, opts ...PlainTo
 	}
 	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
+		maxW := float32(240)
+		if o.ShortcutChord.Key != ui.KeyUnknown {
+			maxW = 280
+		}
 		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).AttachedOrigin().
 			MinHeight(24).Padding(4, 8).MarginY(6).AttachEdgeMargin(8).
-			Radius(4).MaxWidth(240).AlignItems(ui.Center).
+			Radius(4).MaxWidth(maxW).AlignItems(ui.Center).
 			Background(bg).TextColor(ink).
 			Transition(anchoredAboveTransition(anchoredEnterDur, anchoredExitDur, reduce))
 		ApplyElevationShadows(th, tip, tokens.Level1)
 		applyTypeStyleWithTheme(th, tip, tokens.LabelMedium)
 		tip.Children(func() {
-			ui.Text(c, text)
+			if o.ShortcutChord.Key != ui.KeyUnknown {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, text).Shrink(1).MinWidth(0)
+					Kbd(c, o.ShortcutChord)
+				})
+			} else {
+				ui.Text(c, text)
+			}
 		})
 	})
 	return anchor

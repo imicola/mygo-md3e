@@ -25,6 +25,9 @@ type SearchOptions struct {
 	// ShortcutHint renders an optional compact keyboard hint badge (such as
 	// "⌘K" or "/") at the trailing edge while the query is empty.
 	ShortcutHint string
+	// ShortcutChord optionally renders a platform-aware non-interactive Kbd cap
+	// at the trailing edge while the query is empty and ShortcutHint is empty.
+	ShortcutChord KeyChord
 	// Suggestions lists candidate queries ranked prefix-first as the user types
 	// or presses Down.
 	Suggestions []string
@@ -391,34 +394,40 @@ func buildSearchInput(c *ui.Context, query *string, o SearchOptions, kind search
 			clearBtn.Children(func() {
 				drawIconBox(c, mdicon.Close.Draw, min(20, m.iconSize), iconInk)
 			})
-		} else if o.ShortcutHint != "" {
-			hintBg := cs.SurfaceContainer
-			if kind == searchVisualBar {
-				hintBg = cs.SurfaceContainerHighest
+		} else if o.ShortcutHint != "" || o.ShortcutChord.Key != ui.KeyUnknown {
+			if o.ShortcutHint != "" {
+				hintBg := cs.SurfaceContainer
+				if kind == searchVisualBar {
+					hintBg = cs.SurfaceContainerHighest
+				}
+				if hintBg.A == 0 {
+					hintBg = cs.SurfaceVariant
+				}
+				hintInk := iconInk
+				if disabled {
+					hintBg = cs.OnSurface.Alpha(float32(tokens.DisabledContainerOpacity))
+				}
+				hint := ui.Row(c.Key(searchFieldHintKey{})).
+					Height(max(20, m.iconSize+2)).
+					PaddingX(7).
+					Radius(6).
+					AlignItems(ui.Center).
+					Shrink(0).
+					Background(hintBg).
+					AccessHidden(true)
+				if hcW > 0 && !disabled {
+					hint.Border(1, hcCol)
+				}
+				hint.Children(func() {
+					ht := ui.Text(c, o.ShortcutHint).NoWrap()
+					applyTypeStyleWithTheme(th, ht, tokens.LabelSmall, true)
+					ht.TextColor(hintInk)
+				})
+			} else {
+				ui.Box(c.Key(searchFieldHintKey{})).Shrink(0).AccessHidden(true).Children(func() {
+					Kbd(c, o.ShortcutChord)
+				})
 			}
-			if hintBg.A == 0 {
-				hintBg = cs.SurfaceVariant
-			}
-			hintInk := iconInk
-			if disabled {
-				hintBg = cs.OnSurface.Alpha(float32(tokens.DisabledContainerOpacity))
-			}
-			hint := ui.Row(c.Key(searchFieldHintKey{})).
-				Height(max(20, m.iconSize+2)).
-				PaddingX(7).
-				Radius(6).
-				AlignItems(ui.Center).
-				Shrink(0).
-				Background(hintBg).
-				AccessHidden(true)
-			if hcW > 0 && !disabled {
-				hint.Border(1, hcCol)
-			}
-			hint.Children(func() {
-				ht := ui.Text(c, o.ShortcutHint).NoWrap()
-				applyTypeStyleWithTheme(th, ht, tokens.LabelSmall, true)
-				ht.TextColor(hintInk)
-			})
 		}
 	})
 
