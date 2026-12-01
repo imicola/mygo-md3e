@@ -354,7 +354,7 @@ MD3E 将动效分为 **Spatial（空间：位移、缩放、尺寸、圆角、�
 
 ### 12.5 第三波原生交互原语规范（M22 基线）
 - **虚拟网格与树表（`GridView` / `OutlineTable[K]`）**：
-  - `GridView` 封装 `ui.GridView` + `*ui.GridState`，支持万级项视口虚拟化、`ItemKey` 跨插入/重排状态稳定、二维方向键与多选（`ui.Selector`）、拖拽重排与 `DrawOver` 态层/涟漪；
+  - `GridView` 封装 `ui.GridView` + `*ui.GridState`，支持万级项视口虚拟化、二维方向键、基于 `ItemKey` 的多选（`ui.Selector`）与拖拽重排。单选游标按索引绑定，越界时清为 `-1`；上游负责网格单元的悬停与选择反馈。
   - `OutlineTable[K]` 复用 `datatable.go` 共享表容器与 `dataTableTrack` 缓存机制，包装泛型 `ui.OutlineTable` + `*ui.OutlineState[K]`，支持 `OutlineRow` 缩进竖线、`RoundRows`、列宽排序及与 `EditableText` 的 `F2`/单选重命名焦点闭环。
 - **专业数值、内联文本与色彩输入（`NumberInput` / `Stepper` / `EditableText` / `ColorWell` / `ColorPicker`）**：
   - `NumberInput` 与 `Stepper` 绑定 `*float64`、`[lo, hi]` 钳位与 `step` 步进，支持 `TabularNums` 等宽数字、前缀/后缀单位（仅作用于显示/输入）、长按连续步进与独立加减禁用态；

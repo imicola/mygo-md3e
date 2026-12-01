@@ -15,14 +15,13 @@ type GridViewOptions struct {
 	// multi-selection, item keys, and drag reordering. When nil, an internal
 	// ui.GridState is managed automatically with ui.Local.
 	State *ui.GridState
-	// ItemKey maps an item index to a stable comparable key so selection and
-	// per-item UI state follow items across insertions, deletions, and
-	// reordering.
+	// ItemKey maps an item index to a stable comparable key for multi-selection
+	// and for identifying cells within each virtualized row.
 	ItemKey func(item int) any
 	// Selected binds single-item selection (index or -1 for none). When
 	// Selection, OnChanged, or OnSubmit is set without Selected, an internal
 	// cursor is bound automatically so pointer and keyboard selection remain
-	// active.
+	// active. The cursor is an index and is cleared if it goes out of range.
 	Selected *int
 	// Selection binds multi-item selection (*ui.Selection[K]).
 	Selection ui.Selector
@@ -171,7 +170,7 @@ func GridView(c *ui.Context, count int, minWidth, height float32, item func(i in
 	registerThemeAlias(gridTheme, th)
 
 	state := resolveGridViewState(root, o, disabled)
-	if state.Selected != nil && count == 0 {
+	if state.Selected != nil && (*state.Selected < -1 || *state.Selected >= count) {
 		*state.Selected = -1
 	}
 
@@ -319,25 +318,6 @@ func resolveGridViewState(root ui.Element, o GridViewOptions, disabled bool) *ui
 			ov.overrodeKey = false
 		}
 
-		switch {
-		case o.Selected != nil:
-			if !ov.overrodeSelected {
-				ov.baseSelected = s.Selected
-				ov.overrodeSelected = true
-			}
-			s.Selected = o.Selected
-		case s.Selected == nil && needCursor:
-			if !ov.overrodeSelected {
-				ov.baseSelected = nil
-				ov.overrodeSelected = true
-			}
-			s.Selected = lead
-		case ov.overrodeSelected:
-			s.Selected = ov.baseSelected
-			ov.baseSelected = nil
-			ov.overrodeSelected = false
-		}
-
 		if o.Selection != nil {
 			if !ov.overrodeSelection {
 				ov.baseSelection = s.Selection
@@ -348,6 +328,23 @@ func resolveGridViewState(root ui.Element, o GridViewOptions, disabled bool) *ui
 			s.Selection = ov.baseSelection
 			ov.baseSelection = nil
 			ov.overrodeSelection = false
+		}
+
+		callerCursor := s.Selected
+		if ov.overrodeSelected {
+			callerCursor = ov.baseSelected
+		}
+		cursor := o.Selected
+		if cursor == nil && callerCursor == nil && (needCursor || s.Selection != nil) {
+			cursor = lead
+		}
+		ov.baseSelected = nil
+		ov.overrodeSelected = cursor != nil
+		if ov.overrodeSelected {
+			ov.baseSelected = callerCursor
+			s.Selected = cursor
+		} else {
+			s.Selected = callerCursor
 		}
 
 		if o.ItemLabel != nil {

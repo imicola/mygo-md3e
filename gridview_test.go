@@ -85,6 +85,9 @@ func TestGridViewVirtualizationSelectionAndShrink(t *testing.T) {
 	// Filter shrink: drop items below selected index and verify no panic or out-of-range key lookup.
 	items = []string{"Asset A", "Asset B", "Asset C"}
 	tt.Frame()
+	if selected != -1 {
+		t.Fatalf("shrunken GridView left selected=%d, want -1", selected)
+	}
 	tt.Key(0, ui.KeyA)
 	if selected != 0 {
 		t.Fatalf("after shrink + type-ahead 'A': selected=%d, want 0", selected)
@@ -98,6 +101,56 @@ func TestGridViewVirtualizationSelectionAndShrink(t *testing.T) {
 	}
 	if tt.FramePending() {
 		t.Fatal("ReduceMotion GridView left pending frames")
+	}
+}
+
+func TestGridViewExternalStateImplicitCursorSurvivesRebuild(t *testing.T) {
+	items := []string{"Alpha", "Beta", "Gamma"}
+	var state ui.GridState
+	submitted := -1
+	interactive := true
+	tt := ui.NewTester(func(c *ui.Context) {
+		opts := GridViewOptions{
+			State:     &state,
+			ItemLabel: func(i int) string { return items[i] },
+			Label:     "Items",
+		}
+		if interactive {
+			opts.OnSubmit = func(i int) { submitted = i }
+		}
+		GridView(c.Key("grid"), len(items), 92, 64, func(i int) {
+			ui.Text(c, items[i])
+		}, opts).Fill()
+	}, 320, 160)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	cursor := state.Selected
+	if cursor == nil {
+		t.Fatal("external GridState is missing its implicit selection cursor")
+	}
+	for range 3 {
+		tt.Frame()
+		if state.Selected != cursor {
+			t.Fatal("a steady rebuild replaced the implicit selection cursor")
+		}
+	}
+	item, ok := tt.AccessByRole(ui.RoleListItem, "Beta")
+	if !ok {
+		t.Fatal("Beta is missing from the accessibility tree")
+	}
+	tt.ClickAt(center(item.Bounds))
+	tt.Key(0, ui.KeyRight)
+	tt.Key(0, ui.KeyEnter)
+	if *cursor != 2 || submitted != 2 {
+		t.Fatalf("implicit cursor=%d submitted=%d, want Gamma (2)", *cursor, submitted)
+	}
+	interactive = false
+	tt.Frame()
+	if state.Selected != nil {
+		t.Fatal("removing OnSubmit did not restore the caller's selection binding")
+	}
+	if tt.FramePending() {
+		t.Fatal("ReduceMotion GridView has a pending frame")
 	}
 }
 
