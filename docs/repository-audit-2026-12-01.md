@@ -19,7 +19,7 @@
 | A09 | P2 | `internal/mdicon/icons.go:172–182` 与 `symbols/actions.go:90,141`、`symbols/media.go:100`、`symbols/editor.go:86` | Refresh、Photo、Pin、Search 的四段路径文本完全相同。两套包的多数同名图标几何不同。 | 保留独立目录，先校验相同几何的真实维护成本。横跨两个目录的路径数据层可独立决策。 | 暂缓，避免为四段文本引入叶子包依赖或改变根控件几何。 |
 | A10 | P2 | `datatable.go:405–582,774–1135`、`outlinetable.go:194–229` | 两表已共享视觉容器、列表状态覆盖、列缓存与提交分发，辅助逻辑目前随 DataTable 外观代码放在一处。 | 沿用共享核。后续若扩展表格行为，再按容器、外部状态和列布局自然拆文件。 | 暂缓搬动。共享实现仍保留相同最小入口和测试。 |
 | A11 | P2 | `dropzone.go:42–46,100–104` | 两个 M22 入口静默接受多组 Options，偏离 Phase 3 的单 Options 合约。 | 可统一为其他组件的校验，影响当前传入多个 Options 的调用。 | 单独列为契约决策，代码目前取首项。 |
-| A12 | P2 | `theme.go:808–819,911–939` | `registerThemeAlias` 命中已注册主题后仍会发布快缓存项，调用顺序可能带来稳态分配。 | 按复测剖析结果评估是否跳过重复发布。 | 保留弱引用清理和作用域身份，需同时复测 DCE 和堆大小。 |
+| A12 | P2 | `theme.go:808–819,911–939` | `registerThemeAlias` 重复发布已命中的弱缓存项，两个别名交替注册时每对分配两次。 | 复用两个快缓存槽位中已命中的映射，在注册表锁内发布新映射。 | 保留弱引用清理和作用域身份，复测 DCE 和堆留存。 |
 | A13 | P2 | `docs/md3e-spec.md:299–300`、`docview/codeblock.go:136,248–249` | 旧章节将代码卡卡面记录为 High，并把描边写成默认值，和 Phase 3 实现相反。 | 校对卡面、标题槽与可选描边说明。 | 只改文档，现有画面与 DCE 维持。 |
 
 ## 依赖与 ADR 复核
@@ -41,7 +41,8 @@
 | P1 | A06 | 临时消费模块在 sandbox 及一次沙箱外全量运行中报 `error obtaining VCS status: exit status 128`，尚未进入链接符号检查。 | `818fb0b` | 各扩展包的 `TestZeroBloatDeadCodeElimination` 和 `symbols.TestDeadCodeElimination` 使用确定的临时模块环境，在常规沙箱内通过。 |
 | P1 | A07 | 在 `TransitionMatch` 开始后挂起 100 ms，开启主题 ReduceMotion。单用 `TransitionNone` 与加整窗 `DisableAnimations()` 两种路径均留下 `FramePending=true`，当前路由仍为 `/details`。 | 等待上游 | 见下文复现。现有新导航在 ReduceMotion 下零待发帧测试继续通过。 |
 | P2 | A08 | 导入图与 README 箭头及架构 §2 不一致，独立 Outline 入口原先只有文档声明。 | `818fb0b` | 临时 Outline 消费者断言自己确实链接调用，同时检查两个重编辑器入口、符号目录、图表和媒体均被裁剪。 |
-| P2 | A09–A12 | 相同图标数据和大型私有辅助文件属于维护开销。DropZone 多 Options 行为与主题快缓存需要各自的契约或性能验证。 | 暂缓 | 相关目录和当前实际分配见上文及下文。 |
+| P2 | A09–A11 | 相同图标数据和大型私有辅助文件属于维护开销。DropZone 多 Options 行为需要兼容性决策。 | 暂缓 | 具体位置和处理边界见结构清单。 |
+| P2 | A12 | 复用暖态主题弱缓存条目，并在注册表锁内发布以维持映射一致性。 | 主题缓存续审提交 | `TestThemeAliasWarmRegistrationAndRebind` 从每对两次分配降到零，并验证别名重新绑定。 |
 | P2 | A13 | 按 CodeBlock 默认值和对比度回归同步低色阶表面说明。 | 随本审查记录提交 | `TestCodeBlockBorderlessDefaultHairlineOptInAndHighContrast`。 |
 
 ## RouterView 上游阻塞复现
@@ -122,7 +123,7 @@ func main() {
 
 ### 性能、DCE 与堆留存
 
-使用 `-benchmem -benchtime=250ms -count=3`。下表为本轮基线与修复后的三轮中位数。稳态分配相同，短窗口时延和滚动字节数存在轮间波动，不能由此归因给某一提交。
+使用 `-benchmem -benchtime=250ms -count=3`。下表为首轮基线与首轮修复后的三轮中位数。稳态分配相同，短窗口时延和滚动字节数存在轮间波动，不能由此归因给某一提交。
 
 | 场景 | 基线 | 本轮复测 |
 | --- | --- | --- |
@@ -144,3 +145,14 @@ func main() {
 - 最小 Button 为 14,065,656 B，预算 14,100,000 B。Gallery 为 20,695,032 B，预算 21,000,000 B。符号禁表通过。
 - Dashboard 的暖态 Go 堆增量为 643,032 B。主题 churn 留存增量为 83,712 B，两组弱引用计数均从 0 回到 0。
 - `TestShapeMorphDrawAllocations` 与 `TestWarmedDrawZeroAllocations` 均通过。
+
+A12 续审使用同样的基准参数，以 `6c5ab18` 为比较基线。下表是分配实测中位数。
+
+| 稳态场景 | A12 前 | A12 后 |
+| --- | --- | --- |
+| DashboardSteady | 2,904 B/op，95 allocs/op | 2,904 B/op，95 allocs/op |
+| DataTable100K | 4,408 B/op，180 allocs/op | 4,392 B/op，179 allocs/op |
+| GridView100K | 3,080 B/op，96 allocs/op | 3,064 B/op，95 allocs/op |
+| OutlineTable | 6,672 B/op，297 allocs/op | 6,656 B/op，296 allocs/op |
+
+A12 后最小 Button 为 14,064,336 B，Gallery 为 20,679,152 B。DCE 符号禁表和尺寸门槛通过。Dashboard 暖态 Go 堆增量为 642,840 B，主题 churn 留存增量为 149,224 B，两组弱引用计数均从 0 回到 0。

@@ -406,6 +406,33 @@ func TestThemeScopeNestedUIThemedAndManualThemePreferences(t *testing.T) {
 	}
 }
 
+func TestThemeAliasWarmRegistrationAndRebind(t *testing.T) {
+	light, dark := *ui.LightTheme(), *ui.DarkTheme()
+	first := ThemeFromSeed(ui.RGB(200, 64, 64))
+	second := ThemeFromSeed(ui.RGB(64, 96, 200))
+	registerThemeAlias(&light, first)
+	registerThemeAlias(&dark, second)
+	if got := testing.AllocsPerRun(100, func() {
+		registerThemeAlias(&light, first)
+		registerThemeAlias(&dark, second)
+	}); got != 0 {
+		t.Errorf("warm alias registrations allocate %g times per pair, want zero", got)
+	}
+
+	// Rebind an alias in the secondary slot, then populate both slots again.
+	registerThemeAlias(&light, second)
+	if got, ok := lookupScopedTheme(&light); !ok || got != second {
+		t.Fatal("rebinding the secondary alias returned its old theme")
+	}
+	registerThemeAlias(&dark, first)
+	if got, ok := lookupScopedTheme(&dark); !ok || got != first {
+		t.Fatal("rebinding the other alias returned its old theme")
+	}
+	if got, ok := lookupScopedTheme(&light); !ok || got != second {
+		t.Fatal("publishing a new primary entry lost the rebound theme")
+	}
+}
+
 func TestThemeScopeWeakRegistryNoMemoryLeak(t *testing.T) {
 	runOnce := func(seed ui.Color) {
 		th := ThemeFromSeed(seed)

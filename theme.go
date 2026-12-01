@@ -799,10 +799,23 @@ func recordFastLookup(uiWP weak.Pointer[ui.Theme], th *Theme) {
 	if th == nil {
 		return
 	}
-	entry := &themeLookupWeakEntry{
+	key := themeLookupWeakEntry{
 		uiWP: uiWP,
 		thWP: weak.Make(th),
 	}
+	primary := lookupFastPrimary.Load()
+	if primary != nil && *primary == key {
+		return
+	}
+	// A matching secondary entry is already usable unless the primary
+	// entry has the same UI key and would shadow it.
+	if primary == nil || primary.uiWP != uiWP {
+		if secondary := lookupFastSecondary.Load(); secondary != nil && *secondary == key {
+			return
+		}
+	}
+	entry := new(themeLookupWeakEntry)
+	*entry = key
 	if prev := lookupFastPrimary.Swap(entry); prev != nil && prev.uiWP != uiWP {
 		lookupFastSecondary.Store(prev)
 	}
@@ -896,11 +909,12 @@ func lookupScopedTheme(uiT *ui.Theme) (*Theme, bool) {
 	wp := weak.Make(uiT)
 	themeRegMu.RLock()
 	e, ok := themeByUI[wp]
-	themeRegMu.RUnlock()
 	if !ok || e.theme == nil {
+		themeRegMu.RUnlock()
 		return nil, false
 	}
 	recordFastLookup(wp, e.theme)
+	themeRegMu.RUnlock()
 	return e.theme, true
 }
 
@@ -911,8 +925,8 @@ func registerThemeAlias(uiT *ui.Theme, th *Theme) {
 	wp := weak.Make(uiT)
 	themeRegMu.RLock()
 	if e, ok := themeByUI[wp]; ok && e.theme == th {
-		themeRegMu.RUnlock()
 		recordFastLookup(wp, th)
+		themeRegMu.RUnlock()
 		return
 	}
 	themeRegMu.RUnlock()
