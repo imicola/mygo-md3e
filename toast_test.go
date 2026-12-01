@@ -289,19 +289,22 @@ func TestToastStackCornersRTLReduceMotionExitAndPostSnackbar(t *testing.T) {
 	}
 	bg := ui.RGB(255, 255, 255)
 	toastBg := th.Colors.InverseSurface
-	sampleX, sampleY := int(rTopLeftLTR.X)+2, int(rTopLeftLTR.Y)+2
+	// Sample the solid panel padding above the title, away from text and
+	// rounded edges as the exiting panel translates and scales.
+	sampleX, sampleY := 16+120, 16+5
 	tt.Click("Restore")
 	if sbUndo != 1 || sbHostCount != 0 {
 		t.Fatalf("PostSnackbar action misfired: sbUndo=%d sbHostCount=%d", sbUndo, sbHostCount)
 	}
 	prevA := 1.0
 	sampleKeyframesExact(tt, 130*time.Millisecond, keyframeQuarterFracs, func(absT time.Duration, frac float64, frame *image.RGBA) {
+		pixel := frame.RGBAAt(sampleX, sampleY)
 		wantA := 1 - cubicBezierY(0.40, 0, 1, 1, frac)
-		gotA := invertCompositedAlpha(frame.RGBAAt(sampleX, sampleY), toastBg, bg)
+		assertCompositedAlphaNear(t, absT.String(), pixel, toastBg, bg, wantA, 2)
+		gotA := invertCompositedAlpha(pixel, toastBg, bg)
 		if gotA > prevA+0.05 {
 			t.Fatalf("last toast exit bounced at %v: prev=%.3f got=%.3f", absT, prevA, gotA)
 		}
-		_ = wantA
 		prevA = gotA
 	})
 	tt.Advance(40 * time.Millisecond)
