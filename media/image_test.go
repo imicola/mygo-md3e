@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -46,7 +47,9 @@ func makeTestBitmap(w, h int, c ui.Color) *ui.Bitmap {
 
 func setupIsolatedNetImage(t *testing.T) {
 	t.Helper()
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	cacheDir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheDir)
+	t.Setenv("LocalAppData", cacheDir)
 	t.Setenv("HOME", t.TempDir())
 	ClearImageCache()
 	t.Cleanup(func() {
@@ -55,7 +58,17 @@ func setupIsolatedNetImage(t *testing.T) {
 	})
 }
 
+type testImageTransport func(*http.Request) (*http.Response, error)
+
+func (rt testImageTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return rt(r)
+}
+
 func TestNetImageLoadFadeRetryAndEmpty(t *testing.T) {
+	synctest.Test(t, testNetImageLoadFadeRetryAndEmpty)
+}
+
+func testNetImageLoadFadeRetryAndEmpty(t *testing.T) {
 	setupIsolatedNetImage(t)
 
 	redPNG := makeTestPNG(t, 48, 48, color.NRGBA{R: 220, G: 30, B: 30, A: 255})
@@ -66,7 +79,7 @@ func TestNetImageLoadFadeRetryAndEmpty(t *testing.T) {
 	failFirst.Store(true)
 	var requests atomic.Int32
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
 		switch r.URL.Path {
 		case "/ok.png":
@@ -87,19 +100,21 @@ func TestNetImageLoadFadeRetryAndEmpty(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	defer srv.Close()
+	})
 	defer openGate()
-	SetImageHTTPClient(srv.Client())
+	SetImageHTTPClient(&http.Client{Transport: testImageTransport(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w.Result(), nil
+	})})
 
 	th := md3e.ThemeFromSeed(ui.RGB(103, 80, 164))
 	canvasBG := th.Colors.Background
-	okURL := srv.URL + "/ok.png"
-	flakyURL := srv.URL + "/flaky.png"
+	okURL := "https://images.test/ok.png"
+	flakyURL := "https://images.test/flaky.png"
 	retryCount := 0
 
-	var tt *ui.Tester
-	tt = ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func(c *ui.Context) {
 		md3e.ThemeScope(c, th, func() {
 			ui.Row(c).Size(320, 140).AlignItems(ui.Start).Background(canvasBG).Padding(16).Gap(16).Children(func() {
 				NetImage(c.Key("empty"), "", NetImageOptions{
@@ -124,11 +139,13 @@ func TestNetImageLoadFadeRetryAndEmpty(t *testing.T) {
 		})
 	}, 320, 140)
 
-	// 1. Frame 1: Empty URL made zero requests; ok.png is loading (pulsing Skeleton).
+	// Wait for the failed request and for the other request to block at its gate.
 	tt.Frame()
-	if requests.Load() == 0 {
-		t.Fatal("expected HTTP fetch for remote URLs")
+	synctest.Wait()
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("initial requests = %d, want 2 for the two non-empty URLs", got)
 	}
+	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleImage, "Remote photo"); !ok {
 		t.Fatal("expected Remote photo accessibility node while loading")
 	}
@@ -139,15 +156,6 @@ func TestNetImageLoadFadeRetryAndEmpty(t *testing.T) {
 		t.Fatalf("expected tonal Skeleton placeholder before gate opens, got %+v", px)
 	}
 
-	// Poll briefly until flaky.png completes its initial 500 error response.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Frame()
-		if _, ok := tt.Find("Retry"); ok {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 	if _, ok := tt.Find("Retry"); !ok {
 		t.Fatal("expected Retry button for 500 error response")
 	}
@@ -163,17 +171,13 @@ func TestNetImageLoadFadeRetryAndEmpty(t *testing.T) {
 
 	// 3. Release ok.png gate and wait for both images to finish decoding & arrive.
 	openGate()
-	deadline = time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Frame()
-		tt.Advance(40 * time.Millisecond)
-		shot := tt.Image()
-		okCenter := shot.RGBAAt(16+64+16+32, 16+32)
-		flakyCenter := shot.RGBAAt(16+64+16+64+16+32, 16+32)
-		if okCenter.R > 180 && okCenter.G < 80 && flakyCenter.R > 180 && flakyCenter.G < 80 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	synctest.Wait()
+	if got := requests.Load(); got != 3 {
+		t.Fatalf("requests after retry = %d, want 3", got)
+	}
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Fatal("newly loaded pictures did not start fading in")
 	}
 	// Let fade-in finish completely.
 	for range 25 {
@@ -195,7 +199,7 @@ func TestNetImageLoadFadeRetryAndEmpty(t *testing.T) {
 		t.Fatal("settled NetImage still reports FramePending() == true")
 	}
 
-	// Clicking "Empty" triggers nothing and URL="" shouldn't cache errors.
+	// Steady frames neither retry the loaded pictures nor fetch the empty URL.
 	reqsBefore := requests.Load()
 	tt.Frame()
 	if requests.Load() != reqsBefore {
