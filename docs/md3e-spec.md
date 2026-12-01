@@ -357,7 +357,7 @@ MD3E 将动效分为 **Spatial（空间：位移、缩放、尺寸、圆角、�
   - `GridView` 封装 `ui.GridView` + `*ui.GridState`，支持万级项视口虚拟化、二维方向键、基于 `ItemKey` 的多选（`ui.Selector`）与拖拽重排。单选游标按索引绑定，越界时清为 `-1`；上游负责网格单元的悬停与选择反馈。
   - `OutlineTable[K]` 复用 `datatable.go` 共享表容器与 `dataTableTrack` 缓存机制，包装泛型 `ui.OutlineTable` + `*ui.OutlineState[K]`，支持 `OutlineRow` 缩进竖线、`RoundRows`、列宽排序及与 `EditableText` 的 `F2`/单选重命名焦点闭环。
 - **专业数值、内联文本与色彩输入（`NumberInput` / `Stepper` / `EditableText` / `ColorWell` / `ColorPicker`）**：
-  - `NumberInput` 与 `Stepper` 绑定 `*float64`、`[lo, hi]` 钳位与 `step` 步进，支持 `TabularNums` 等宽数字、前缀/后缀单位（仅作用于显示/输入）、长按连续步进与独立加减禁用态；
+  - `NumberInput` 与 `Stepper` 绑定 `*float64`、`[lo, hi]` 钳位与 `step` 步进，支持 `TabularNums` 等宽数字、前缀/后缀单位（仅作用于显示/输入）、长按连续步进与独立加减禁用态。步进溢出时收敛到对应方向的有限边界，极小步长保留实际步进所需的精度；
   - `EditableText` 桥接 `ui.EditableText`，双态字体与 `OnChanged` 提交闭环，独立场景双击/`Enter` 全选基名，`VirtualList`/`DataTable`/`OutlineTable` 内 `F2` 触发并在提交/取消时归还列表焦点；
   - `ColorPicker` / `ColorWell` 复用上游 HSVA/Hex `ui.ColorPicker` 并派生 5 档 HCT Tonal Ramp（Tone 20/40/60/80/90 缓存），`ColorWell` 通过 `Popover`（L2 `180ms O` / `130ms I`）展开完整选色器，与 `FormField` 无缝集成。
 - **类型化拖放与 OS 文件拖入（`DropZone[T]` / `FileDropZone` / `PaintDropInsertionLine`）**：

@@ -220,3 +220,79 @@ func TestStepperButtonsKeyboardRTLBoundsAndReduceMotion(t *testing.T) {
 		t.Fatal("expected Stepper OnChanged callbacks to fire")
 	}
 }
+
+func TestNumberInputFiniteRangeAtExtremeMagnitudes(t *testing.T) {
+	value := math.NaN()
+	const lo, hi = 1e308, math.MaxFloat64
+	tt := ui.NewTester(func(c *ui.Context) {
+		NumberInput(c, &value, lo, hi, 0.1, NumberInputOptions{Label: "Large number"})
+	}, 440, 120)
+	tt.Frame()
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Large number")
+	if !ok || value != lo || field.Now != lo {
+		t.Fatalf("NaN fallback produced value=%g accessible value=%g (found=%v), want %g", value, field.Now, ok, lo)
+	}
+	value = 0
+	tt.Frame()
+	if value != lo {
+		t.Fatalf("out-of-range value clamped to %g, want %g", value, lo)
+	}
+}
+
+func TestStepperSaturatesOverflowAndSupportsSmallSteps(t *testing.T) {
+	t.Run("overflow in either direction", func(t *testing.T) {
+		const limit = math.MaxFloat64
+		value := 0.75 * limit
+		var changedTo float64
+		tt := ui.NewTester(func(c *ui.Context) {
+			Stepper(c, &value, -limit, limit, 0.75*limit, StepperOptions{
+				Label:     "Extremes",
+				OnChanged: func(v float64) { changedTo = v },
+			})
+		}, 320, 100)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		tt.Key(0, ui.KeyTab)
+		tt.Key(0, ui.KeyUp)
+		node, ok := tt.AccessByRole(ui.RoleStepper, "Extremes")
+		if value != limit || changedTo != limit || !ok || node.Now != limit {
+			t.Errorf("increase produced value=%g callback=%g accessible value=%g (found=%v), want %g", value, changedTo, node.Now, ok, limit)
+		}
+		value = -0.75 * limit
+		tt.Frame()
+		tt.Key(0, ui.KeyDown)
+		if value != -limit || changedTo != -limit {
+			t.Errorf("decrease produced value=%g callback=%g, want %g", value, changedTo, -limit)
+		}
+		if tt.FramePending() {
+			t.Fatal("ReduceMotion Stepper has a pending frame")
+		}
+	})
+
+	t.Run("fraction below twelve decimal places", func(t *testing.T) {
+		const step = 1e-15
+		var value float64
+		tt := ui.NewTester(func(c *ui.Context) {
+			Stepper(c, &value, 0, 3*step, step, StepperOptions{Label: "Fine step"})
+		}, 320, 100)
+		tt.Key(0, ui.KeyTab)
+		tt.Key(0, ui.KeyUp)
+		if value != step {
+			t.Fatalf("increase produced %g, want %g", value, step)
+		}
+	})
+
+	t.Run("decimal endpoints", func(t *testing.T) {
+		value := math.NaN()
+		tt := ui.NewTester(func(c *ui.Context) {
+			Stepper(c, &value, 0.07, 0.29, 0.01)
+		}, 320, 100)
+		tt.Key(0, ui.KeyTab)
+		if value != 0.07 {
+			t.Errorf("NaN fallback produced %g, want 0.07", value)
+		}
+		tt.Key(0, ui.KeyEnd)
+		if value != 0.29 {
+			t.Errorf("End produced %g, want 0.29", value)
+		}
+	})
+}

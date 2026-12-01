@@ -103,22 +103,23 @@ func sanitizeNumericSpec(value *float64, lo, hi, step float64) numericSpec {
 	}
 
 	decimals := 0
-	if s := strconv.FormatFloat(step, 'f', -1, 64); strings.Contains(s, ".") {
-		decimals = len(s) - strings.IndexByte(s, '.') - 1
+	text := strconv.FormatFloat(step, 'f', -1, 64)
+	if dot := strings.IndexByte(text, '.'); dot >= 0 {
+		decimals = len(text) - dot - 1
 	}
-	if decimals > 12 {
-		decimals = 12
+	if step >= 1e-12 {
+		decimals = min(decimals, 12)
 	}
-	p := math.Pow(10, float64(decimals))
-	bottom := math.Round(lo*p) / p
+	p := math.Pow10(decimals)
+	bottom := roundNumeric(lo, p, math.Round)
 	if bottom < lo {
-		bottom = math.Ceil(lo*p) / p
+		bottom = max(lo, roundNumeric(lo, p, math.Ceil))
 	}
-	top := math.Round(hi*p) / p
+	top := roundNumeric(hi, p, math.Round)
 	if top > hi {
-		top = math.Floor(hi*p) / p
+		top = min(hi, roundNumeric(hi, p, math.Floor))
 	}
-	if bottom > top || math.IsNaN(bottom) || math.IsNaN(top) {
+	if bottom > top {
 		bottom, top = lo, hi
 	}
 
@@ -147,6 +148,16 @@ func sanitizeNumericSpec(value *float64, lo, hi, step float64) numericSpec {
 	return spec
 }
 
+func roundNumeric(value, scale float64, round func(float64) float64) float64 {
+	scaled := value * scale
+	if math.IsInf(scaled, 0) || math.IsNaN(scaled) {
+		// Scaling may overflow even when the original value is finite. In
+		// that case keep the representable value instead of quantizing it.
+		return value
+	}
+	return round(scaled) / scale
+}
+
 func (s numericSpec) format(v float64) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		v = s.bottom
@@ -155,10 +166,10 @@ func (s numericSpec) format(v float64) string {
 }
 
 func (s numericSpec) clamp(v float64) float64 {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
+	if math.IsNaN(v) {
 		return s.bottom
 	}
-	clamped := math.Round(math.Max(s.lo, math.Min(s.hi, v))*s.scale) / s.scale
+	clamped := roundNumeric(max(s.lo, min(s.hi, v)), s.scale, math.Round)
 	if clamped > s.hi {
 		clamped = s.top
 	} else if clamped < s.lo {
