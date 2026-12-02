@@ -63,6 +63,18 @@ type CardOptions struct {
 	// bounds after the fill/gradient and before children. The callback must be
 	// pure and ghost-draw safe (no animation requests or interaction queries).
 	Backdrop func(p *ui.Painter, r ui.Rect)
+	// ContainerColor overrides the card's enabled background color when A > 0
+	// (for example cs.PrimaryContainer, cs.ErrorContainer, or a custom Bento
+	// accent color). Zero keeps the Variant's default surface role.
+	ContainerColor ui.Color
+	// ContentColor overrides the card's enabled foreground text color and
+	// StateLayer/Ripple ink when A > 0. Zero resolves Theme.ContentColorFor(bg)
+	// when ContainerColor is set, or cs.OnSurface for default Variant surfaces.
+	ContentColor ui.Color
+	// PressedScale optionally scales an interactive card around its center
+	// using the MD3E FastSpatial spring while pressed (for example 0.975).
+	// Zero, negative, or non-finite values disable press scaling.
+	PressedScale float32
 }
 
 // cardPressedRadiusDelta is how much a pressed card's corners grow, in DIP.
@@ -147,8 +159,12 @@ func Card(c *ui.Context, content func(), opts ...CardOptions) ui.Element {
 	disabled := o.Disabled || el.IsDisabled()
 
 	bg, border, elevation := cardPalette(th, o.Variant, disabled)
+	baseSurface := bg
 	borderW := float32(0)
 	if !disabled {
+		if o.ContainerColor.A > 0 {
+			bg = o.ContainerColor
+		}
 		if o.Variant == CardOutlined {
 			borderW = outlineBorderWidth(th)
 		}
@@ -187,10 +203,22 @@ func Card(c *ui.Context, content func(), opts ...CardOptions) ui.Element {
 			target = rest + cardPressedRadiusDelta
 			if elevation > tokens.Level0 && elevation < tokens.Level5 {
 				elevation++
-				bg = SurfaceColorForElevation(th, elevation)
+				if o.ContainerColor.A == 0 {
+					bg = SurfaceColorForElevation(th, elevation)
+				}
 			}
 		}
 		radius = max(animateWithTheme(el, th, animChan0, target, motion.FastSpatial), 0)
+		if isPositiveFiniteF32(o.PressedScale) {
+			scaleTarget := float32(1)
+			if pressed {
+				scaleTarget = o.PressedScale
+			}
+			scale := max(animateWithTheme(el, th, animChan1, scaleTarget, motion.FastSpatial), 0.01)
+			if scale != 1 {
+				el.Scale(scale, scale)
+			}
+		}
 	}
 
 	el.Padding(padding).Radius(radius)
@@ -284,6 +312,18 @@ func Card(c *ui.Context, content func(), opts ...CardOptions) ui.Element {
 	ink := cs.OnSurface
 	if disabled {
 		ink = cs.OnSurface.Alpha(float32(tokens.DisabledContentOpacity))
+	} else if o.ContentColor.A > 0 {
+		ink = o.ContentColor
+	} else if o.ContainerColor.A > 0 {
+		effectiveBg := bg
+		if effectiveBg.A < 255 {
+			if baseSurface.A > 0 {
+				effectiveBg = effectiveBg.Over(baseSurface)
+			} else if cs.Surface.A > 0 {
+				effectiveBg = effectiveBg.Over(cs.Surface)
+			}
+		}
+		ink = th.ContentColorFor(effectiveBg)
 	}
 	el.TextColor(ink)
 	if interactive {

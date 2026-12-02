@@ -273,7 +273,7 @@ func main() {
 | 通用统计图表（`charts`） | `charts.LineChart`、`charts.BarChart`（`BarGrouped`/`BarStacked`）、`charts.DonutChart`（环形/饼图）、`charts.TooltipRow` |
 | Markdown、流式文档与目录大纲（`docview`） | `docview.Markdown`、`docview.MarkdownStream`、`docview.Revealed`、`docview.MarkdownTheme`、`docview.MarkdownThemeFor`、`docview.CodeBlock`、`docview.Callout`、`docview.CalloutKindFromAlert`、`docview.State`、`docview.ExtractOutline`、`docview.Outline` |
 | 代码编辑器与 Diff 主题桥接（`codeview`） | `codeview.ThemeFromMD3E`、`codeview.FontFromMD3E`、`codeview.ScrollbarFromMD3E`、`codeview.ApplyToEditor`、`codeview.ApplyToDiff`、`codeview.ConfigureEditor` |
-| Card 与 Divider | `ElevatedCard`、`FilledCard`、`OutlinedCard`、`Card`、`Divider` |
+| Card 与 Divider | `ElevatedCard`、`FilledCard`、`OutlinedCard`、`Card`、`CardOptions`（`ContainerColor`、`ContentColor`、`PressedScale`、`Backdrop`）、`Divider` |
 | 卡片式快捷开关与操作行 | `SwitchCard`、`ActionTile` |
 | Expressive 分段与虚拟化列表/网格/数据表 | `List`、`ListItem`、`VirtualList`、`GridView`、`DataTable`、`OutlineTable`、`DataTableCellText`、`ApplyDataTableMenuActions` |
 | 导航组件 | `NavigationBar`、`NavigationRail`（`IconOnlyWidth`、`ShowToggle`、`Footer`）、`NavigationSidebar`（`NavGroup`、`NavItem`）、`NavigationDrawer` |

@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/imicola/mygo-md3e/shape"
 	"github.com/imicola/mygo-md3e/tokens"
 )
 
@@ -855,5 +856,394 @@ func TestCardShapeScaleHairlineGradientBackdropAndPress(t *testing.T) {
 	}
 	if tt.FramePending() {
 		t.Fatal("HeroCard press animation did not settle")
+	}
+}
+
+func TestCardBentoContainerAndContentColor(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	cs := th.Colors
+
+	// 1. PrimaryContainer auto-resolves OnPrimaryContainer text & StateLayer ink,
+	//    ErrorContainer with explicit ContentColor adapts hover tint, ElevatedCard
+	//    with ContainerColor keeps ContainerColor while pressed, and Disabled
+	//    reverts to MD3E disabled tokens.
+	tt := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Column(c).Size(520, 320).Background(canvasRGB).Padding(20).Gap(16).Children(func() {
+				ui.Row(c).Gap(16).Children(func() {
+					Card(c.Key("primary-card"), func() {
+						Text(c, "Accent", tokens.TitleMedium)
+					}, CardOptions{
+						Variant:        CardFilled,
+						ContainerColor: cs.PrimaryContainer,
+						Clickable:      true,
+						Label:          "PrimaryBento",
+					}).Size(140, 80)
+
+					Card(c.Key("error-card"), func() {
+						Text(c, "Alert", tokens.TitleMedium)
+					}, CardOptions{
+						Variant:        CardFilled,
+						ContainerColor: cs.ErrorContainer,
+						ContentColor:   ui.RGB(24, 16, 16),
+						Clickable:      true,
+						Label:          "ErrorBento",
+					}).Size(140, 80)
+
+					Card(c.Key("elev-accent"), func() {
+						Text(c, "Elevated", tokens.TitleMedium)
+					}, CardOptions{
+						Variant:        CardElevated,
+						ContainerColor: cs.TertiaryContainer,
+						Clickable:      true,
+						Label:          "ElevatedBento",
+					}).Size(140, 80)
+				})
+				ui.Row(c).Gap(16).Children(func() {
+					Card(c.Key("dis-accent"), func() {
+						Text(c, "Disabled", tokens.TitleMedium)
+					}, CardOptions{
+						Variant:        CardFilled,
+						ContainerColor: cs.PrimaryContainer,
+						ContentColor:   cs.OnPrimaryContainer,
+						Disabled:       true,
+						Clickable:      true,
+						Label:          "DisabledBento",
+					}).Size(140, 80)
+
+					Card(c.Key("translucent-accent"), func() {
+						Text(c, "Tint", tokens.TitleMedium)
+					}, CardOptions{
+						Variant:        CardFilled,
+						ContainerColor: cs.Primary.Alpha(0.14),
+						Clickable:      true,
+						Label:          "TranslucentBento",
+					}).Size(140, 80)
+				})
+			})
+		})
+	}, 520, 320)
+
+	pInfo := buttonInfo(t, tt, ui.RoleButton, "PrimaryBento")
+	eInfo := buttonInfo(t, tt, ui.RoleButton, "ErrorBento")
+	elInfo := buttonInfo(t, tt, ui.RoleButton, "ElevatedBento")
+	disInfo := buttonInfo(t, tt, ui.RoleButton, "DisabledBento")
+	transInfo := buttonInfo(t, tt, ui.RoleButton, "TranslucentBento")
+
+	img := tt.Image()
+	if px := img.RGBAAt(int(pInfo.Bounds.X+pInfo.Bounds.W-10), int(pInfo.Bounds.Y+10)); !colorMatches(px, cs.PrimaryContainer, 4) {
+		t.Fatalf("PrimaryBento fill = %+v, want PrimaryContainer %+v", px, rgbOf(cs.PrimaryContainer))
+	}
+	if px := img.RGBAAt(int(eInfo.Bounds.X+eInfo.Bounds.W-10), int(eInfo.Bounds.Y+10)); !colorMatches(px, cs.ErrorContainer, 4) {
+		t.Fatalf("ErrorBento fill = %+v, want ErrorContainer %+v", px, rgbOf(cs.ErrorContainer))
+	}
+	wantTrans := cs.Primary.Alpha(0.14).Over(canvasRGB)
+	if px := img.RGBAAt(int(transInfo.Bounds.X+transInfo.Bounds.W-10), int(transInfo.Bounds.Y+10)); !colorMatches(px, wantTrans, 6) {
+		t.Fatalf("TranslucentBento fill = %+v, want %+v", px, rgbOf(wantTrans))
+	}
+	disPx := img.RGBAAt(int(disInfo.Bounds.X+disInfo.Bounds.W-10), int(disInfo.Bounds.Y+10))
+	wantDis := cs.OnSurface.Alpha(float32(tokens.DisabledContainerOpacity)).Over(canvasRGB)
+	if !colorMatches(disPx, wantDis, 8) {
+		t.Fatalf("DisabledBento leaked ContainerColor: got %+v, want %+v", disPx, rgbOf(wantDis))
+	}
+
+	// Hover TranslucentBento -> dark OnSurface StateLayer adapts over translucent tint.
+	tt.Move(transInfo.Bounds.X+transInfo.Bounds.W-12, transInfo.Bounds.Y+12)
+	tt.Advance(250 * time.Millisecond)
+	transHoverPx := tt.Image().RGBAAt(int(transInfo.Bounds.X+transInfo.Bounds.W-12), int(transInfo.Bounds.Y+12))
+	wantTransInk := th.ContentColorFor(cs.Primary.Alpha(0.14).Over(cs.SurfaceContainerLow))
+	wantTransHover := wantTransInk.Alpha(float32(tokens.StateHoverOpacity)).Over(wantTrans)
+	if !colorMatches(transHoverPx, wantTransHover, 6) {
+		t.Fatalf("TranslucentBento hover pixel = %+v, want %+v", transHoverPx, rgbOf(wantTransHover))
+	}
+
+	// Hover PrimaryBento -> StateLayer blends cs.OnPrimaryContainer (dark ink) over PrimaryContainer.
+	tt.Move(pInfo.Bounds.X+pInfo.Bounds.W-12, pInfo.Bounds.Y+12)
+	tt.Advance(250 * time.Millisecond)
+	hoverPx := tt.Image().RGBAAt(int(pInfo.Bounds.X+pInfo.Bounds.W-12), int(pInfo.Bounds.Y+12))
+	wantHover := cs.OnPrimaryContainer.Alpha(float32(tokens.StateHoverOpacity)).Over(cs.PrimaryContainer)
+	if !colorMatches(hoverPx, wantHover, 6) {
+		t.Fatalf("PrimaryBento hover pixel = %+v, want StateLayer %+v", hoverPx, rgbOf(wantHover))
+	}
+
+	// Hover ErrorBento -> StateLayer blends explicit ContentColor over ErrorContainer.
+	tt.Move(eInfo.Bounds.X+eInfo.Bounds.W-12, eInfo.Bounds.Y+12)
+	tt.Advance(250 * time.Millisecond)
+	errHoverPx := tt.Image().RGBAAt(int(eInfo.Bounds.X+eInfo.Bounds.W-12), int(eInfo.Bounds.Y+12))
+	wantErrHover := ui.RGB(24, 16, 16).Alpha(float32(tokens.StateHoverOpacity)).Over(cs.ErrorContainer)
+	if !colorMatches(errHoverPx, wantErrHover, 6) {
+		t.Fatalf("ErrorBento hover pixel = %+v, want explicit ContentColor StateLayer %+v", errHoverPx, rgbOf(wantErrHover))
+	}
+
+	// Press ElevatedBento -> retains TertiaryContainer instead of reverting to SurfaceContainer,
+	// and paints OnTertiaryContainer ripple + hover state layer over TertiaryContainer.
+	ex, ey := center(elInfo.Bounds)
+	tt.Press(ex, ey)
+	tt.Advance(250 * time.Millisecond)
+	pressPx := tt.Image().RGBAAt(int(elInfo.Bounds.X+elInfo.Bounds.W-12), int(elInfo.Bounds.Y+12))
+	wantPress := cs.OnTertiaryContainer.Alpha(float32(tokens.StatePressedOpacity)).Over(
+		cs.OnTertiaryContainer.Alpha(float32(tokens.StateHoverOpacity)).Over(cs.TertiaryContainer),
+	)
+	if !colorMatches(pressPx, wantPress, 6) {
+		t.Fatalf("ElevatedBento pressed pixel = %+v, want TertiaryContainer+ink %+v", pressPx, rgbOf(wantPress))
+	}
+	tt.Release(ex, ey)
+	tt.Move(0, 0)
+	tt.Advance(600 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatal("Bento card hover/press left pending frames")
+	}
+
+	// 2. Contrast check across dynamic course colors + HighContrast 1.5 DIP border.
+	courseColors := []ui.Color{
+		ui.Hex("#1D4ED8"),
+		ui.Hex("#D97706"),
+		ui.Hex("#059669"),
+		ui.Hex("#FEF3C7"),
+	}
+	hcTh := ThemeFromSeed(DefaultSeedColor, ThemeOptions{Contrast: tokens.ContrastHigh, ReduceMotion: true})
+	courseRects := make([]ui.Rect, len(courseColors))
+	hcTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, hcTh, func() {
+			ui.Row(c).Size(600, 120).Background(canvasRGB).Padding(16).Gap(12).Children(func() {
+				for i, col := range courseColors {
+					Card(c.Key(i), func() {
+						Text(c, "Course", tokens.TitleSmall)
+					}, CardOptions{
+						Variant:        CardFilled,
+						ContainerColor: col,
+						Label:          "CourseCard",
+					}).Size(120, 72).DrawOver(func(_ *ui.Painter, r ui.Rect) {
+						courseRects[i] = r
+					})
+				}
+			})
+		})
+	}, 600, 120)
+	for i, bg := range courseColors {
+		resolvedInk := hcTh.ContentColorFor(bg)
+		if ratio := contrastRatio(resolvedInk, bg); ratio < 4.5 {
+			t.Fatalf("course card %d (%+v) resolved ink %+v contrast = %.2f (< 4.5)", i, bg, resolvedInk, ratio)
+		}
+		topEdge := hcTT.Image().RGBAAt(int(courseRects[i].X+courseRects[i].W/2), int(courseRects[i].Y))
+		if !colorMatches(topEdge, hcTh.Colors.Outline, 16) {
+			t.Fatalf("HighContrast Bento card %d top edge = %+v, want Outline %+v", i, topEdge, rgbOf(hcTh.Colors.Outline))
+		}
+	}
+}
+
+func TestCardPressedScaleMotionReduceMotionAndGhostExit(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	cs := th.Colors
+	clicks := 0
+
+	// 1. PressedScale shrinks around center during press with FastSpatial and springs back cleanly.
+	tt := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(320, 240).Background(canvasRGB).Padding(32).AlignItems(ui.Start).Children(func() {
+				Card(c.Key("scale-card"), func() {
+					ui.Box(c).Size(200, 120)
+				}, CardOptions{
+					Variant:        CardFilled,
+					ContainerColor: cs.PrimaryContainer,
+					PressedScale:   0.92,
+					Radius:         16,
+					OnClick:        func() { clicks++ },
+					Label:          "ScaleCard",
+				}).Size(240, 160)
+			})
+		})
+	}, 320, 240)
+
+	info := buttonInfo(t, tt, ui.RoleButton, "ScaleCard")
+	topEdgeX, topEdgeY := int(info.Bounds.X+info.Bounds.W/2), int(info.Bounds.Y)+1
+	if px := tt.Image().RGBAAt(topEdgeX, topEdgeY); !colorMatches(px, cs.PrimaryContainer, 6) {
+		t.Fatalf("resting top edge pixel = %+v, want PrimaryContainer %+v", px, rgbOf(cs.PrimaryContainer))
+	}
+
+	cx, cy := center(info.Bounds)
+	tt.Press(cx, cy)
+	tt.Advance(250 * time.Millisecond)
+	if px := tt.Image().RGBAAt(topEdgeX, topEdgeY); !colorMatches(px, canvasRGB, 8) {
+		t.Fatalf("pressed scaled card top edge pixel = %+v, want canvas %+v (card should shrink inward)", px, rgbOf(canvasRGB))
+	}
+	if px := tt.Image().RGBAAt(topEdgeX, topEdgeY+16); colorMatches(px, canvasRGB, 10) {
+		t.Fatal("pressed scaled card shrank past interior sample point")
+	}
+
+	tt.Release(cx, cy)
+	tt.Move(0, 0)
+	tt.Advance(650 * time.Millisecond)
+	if clicks != 1 {
+		t.Fatalf("ScaleCard clicks = %d, want 1", clicks)
+	}
+	if tt.FramePending() {
+		t.Fatal("ScaleCard release animation did not settle")
+	}
+	if px := tt.Image().RGBAAt(topEdgeX, topEdgeY); !colorMatches(px, cs.PrimaryContainer, 10) {
+		t.Fatalf("released top edge pixel = %+v, want PrimaryContainer %+v", px, rgbOf(cs.PrimaryContainer))
+	}
+
+	// 2. Zero / negative / NaN / +Inf PressedScale does not scale or panic.
+	for _, invalid := range []float32{0, -0.5, float32(math.NaN()), float32(math.Inf(1))} {
+		invTT := ui.NewTester(func(c *ui.Context) {
+			ThemeScope(c, th, func() {
+				ui.Box(c).Size(200, 160).Background(canvasRGB).Padding(20).AlignItems(ui.Start).Children(func() {
+					Card(c.Key("inv-card"), nil, CardOptions{
+						Variant:        CardFilled,
+						ContainerColor: cs.PrimaryContainer,
+						PressedScale:   invalid,
+						Clickable:      true,
+						Label:          "InvCard",
+					}).Size(120, 80)
+				})
+			})
+		}, 200, 160)
+		invInfo := buttonInfo(t, invTT, ui.RoleButton, "InvCard")
+		icx, icy := center(invInfo.Bounds)
+		invTT.Press(icx, icy)
+		invTT.Advance(200 * time.Millisecond)
+		if px := invTT.Image().RGBAAt(int(invInfo.Bounds.X+invInfo.Bounds.W/2), int(invInfo.Bounds.Y)+1); colorMatches(px, canvasRGB, 10) {
+			t.Fatalf("invalid PressedScale=%v unexpectedly shrank card", invalid)
+		}
+		invTT.Release(icx, icy)
+		invTT.Advance(500 * time.Millisecond)
+	}
+
+	// 3. ReduceMotion (both theme-level and preference-level) snaps immediately with zero pending frames.
+	themeRM := ThemeFromSeed(DefaultSeedColor, ThemeOptions{ReduceMotion: true})
+	themeRMTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, themeRM, func() {
+			ui.Box(c).Size(320, 240).Background(canvasRGB).Padding(32).AlignItems(ui.Start).Children(func() {
+				Card(c.Key("theme-rm-scale"), nil, CardOptions{
+					Variant:        CardFilled,
+					ContainerColor: cs.PrimaryContainer,
+					PressedScale:   0.92,
+					Radius:         16,
+					Clickable:      true,
+					Label:          "ThemeRMScaleCard",
+				}).Size(240, 160)
+			})
+		})
+	}, 320, 240)
+	trmInfo := buttonInfo(t, themeRMTT, ui.RoleButton, "ThemeRMScaleCard")
+	trcx, trcy := center(trmInfo.Bounds)
+	themeRMTT.Press(trcx, trcy)
+	if themeRMTT.FramePending() {
+		t.Fatal("Theme.ReduceMotion PressedScale requested pending frames on press")
+	}
+	if px := themeRMTT.Image().RGBAAt(int(trmInfo.Bounds.X+trmInfo.Bounds.W/2), int(trmInfo.Bounds.Y)+1); !colorMatches(px, canvasRGB, 8) {
+		t.Fatalf("Theme.ReduceMotion pressed top edge = %+v, want immediate canvas snap", px)
+	}
+	themeRMTT.Release(trcx, trcy)
+	themeRMTT.Move(0, 0)
+	if themeRMTT.FramePending() {
+		t.Fatal("Theme.ReduceMotion PressedScale requested pending frames on release")
+	}
+
+	rmTT := ui.NewTesterWith(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(320, 240).Background(canvasRGB).Padding(32).AlignItems(ui.Start).Children(func() {
+				Card(c.Key("rm-scale-card"), nil, CardOptions{
+					Variant:        CardFilled,
+					ContainerColor: cs.PrimaryContainer,
+					PressedScale:   0.92,
+					Radius:         16,
+					Clickable:      true,
+					Label:          "RMScaleCard",
+				}).Size(240, 160)
+			})
+		})
+	}, 320, 240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	rmInfo := buttonInfo(t, rmTT, ui.RoleButton, "RMScaleCard")
+	rcx, rcy := center(rmInfo.Bounds)
+	rmTT.Press(rcx, rcy)
+	if rmTT.FramePending() {
+		t.Fatal("ReduceMotion PressedScale requested pending frames on press")
+	}
+	if px := rmTT.Image().RGBAAt(int(rmInfo.Bounds.X+rmInfo.Bounds.W/2), int(rmInfo.Bounds.Y)+1); !colorMatches(px, canvasRGB, 8) {
+		t.Fatalf("ReduceMotion pressed top edge = %+v, want immediate canvas snap", px)
+	}
+	rmTT.Release(rcx, rcy)
+	rmTT.Move(0, 0)
+	if rmTT.FramePending() {
+		t.Fatal("ReduceMotion PressedScale requested pending frames on release")
+	}
+	if px := rmTT.Image().RGBAAt(int(rmInfo.Bounds.X+rmInfo.Bounds.W/2), int(rmInfo.Bounds.Y)+1); !colorMatches(px, cs.PrimaryContainer, 8) {
+		t.Fatalf("ReduceMotion released top edge = %+v, want immediate PrimaryContainer snap", px)
+	}
+
+	// 4. Full Bento card integration: ContainerColor + PressedScale + shape.DrawCornerDecoration
+	//    + RTL mirroring + ElementTransition ghost draw safety.
+	poly := shape.Circle()
+	show := true
+	bentoTT := ui.NewTester(func(c *ui.Context) {
+		rtl := c.Direction() == ui.RightToLeft
+		ThemeScope(c, th, func() {
+			ui.Box(c).Size(300, 200).Background(canvasRGB).Padding(20).AlignItems(ui.Start).Children(func() {
+				if show {
+					var scratch ui.Path
+					ui.Column(c.Key("bento-exit")).Transition(ui.ElementTransition{
+						Duration: 180 * time.Millisecond,
+						Exit:     &ui.Motion{Opacity: 0},
+					}).Children(func() {
+						Card(c.Key("bento-hero"), func() {
+							Text(c, "Course", tokens.TitleLarge)
+						}, CardOptions{
+							Variant:        CardFilled,
+							ShapeScale:     tokens.ShapeExtraLarge,
+							ContainerColor: cs.PrimaryContainer,
+							PressedScale:   0.975,
+							Backdrop: func(p *ui.Painter, r ui.Rect) {
+								shape.DrawCornerDecoration(p, r, poly, cs.Primary.Alpha(0.28), shape.CornerDecorationOptions{
+									RTL:      rtl,
+									Rotation: 12,
+									Path:     &scratch,
+								})
+							},
+							Clickable: true,
+							Label:     "BentoHero",
+						}).Size(240, 140)
+					})
+				}
+			})
+		})
+	}, 300, 200)
+
+	bentoInfo := buttonInfo(t, bentoTT, ui.RoleButton, "BentoHero")
+	bImg := bentoTT.Image()
+	// Bottom-right inside clip arc reflects Primary watermark over PrimaryContainer;
+	// bottom-left stays plain PrimaryContainer.
+	brPx := bImg.RGBAAt(int(bentoInfo.Bounds.X+bentoInfo.Bounds.W)-24, int(bentoInfo.Bounds.Y+bentoInfo.Bounds.H)-24)
+	blPx := bImg.RGBAAt(int(bentoInfo.Bounds.X)+24, int(bentoInfo.Bounds.Y+bentoInfo.Bounds.H)-24)
+	wantMark := cs.Primary.Alpha(0.28).Over(cs.PrimaryContainer)
+	if !colorMatches(brPx, wantMark, 10) {
+		t.Fatalf("BentoHero bottom-right watermark = %+v, want %+v", brPx, rgbOf(wantMark))
+	}
+	if !colorMatches(blPx, cs.PrimaryContainer, 6) {
+		t.Fatalf("BentoHero bottom-left pixel = %+v, want plain PrimaryContainer %+v", blPx, rgbOf(cs.PrimaryContainer))
+	}
+
+	// RTL mirrors corner watermark to bottom-left.
+	bentoTT.SetDirection(ui.RightToLeft)
+	bentoInfoRTL := buttonInfo(t, bentoTT, ui.RoleButton, "BentoHero")
+	rtlImg := bentoTT.Image()
+	rtlBL := rtlImg.RGBAAt(int(bentoInfoRTL.Bounds.X)+24, int(bentoInfoRTL.Bounds.Y+bentoInfoRTL.Bounds.H)-24)
+	if !colorMatches(rtlBL, wantMark, 10) {
+		t.Fatalf("RTL BentoHero bottom-left watermark = %+v, want %+v", rtlBL, rgbOf(wantMark))
+	}
+
+	// Trigger ElementTransition exit and verify Ghost Draw paints smoothly and settles.
+	show = false
+	bentoTT.Frame()
+	bentoTT.Advance(45 * time.Millisecond)
+	midExit := bentoTT.Image()
+	bentoTT.Advance(300 * time.Millisecond)
+	if bentoTT.FramePending() {
+		t.Fatal("exiting BentoHero card left pending frames")
+	}
+	settled := bentoTT.Image()
+	if diff := indicatorBoxDiff(midExit, settled, bentoInfoRTL.Bounds); diff < 50 {
+		t.Fatalf("exiting BentoHero ghost painted only %d differing pixels", diff)
 	}
 }

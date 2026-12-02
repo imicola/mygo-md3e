@@ -273,7 +273,7 @@ The root `md3e` package builds on `tokens`, `motion`, `shape`, and `internal/mdi
 | Statistical Charts (`charts`) | `charts.LineChart`, `charts.BarChart` (`BarGrouped`/`BarStacked`), `charts.DonutChart` (`Donut`/`Pie`), `charts.TooltipRow` |
 | Markdown, Streaming & Knowledge (`docview`) | `docview.Markdown`, `docview.MarkdownStream`, `docview.Revealed`, `docview.MarkdownTheme`, `docview.MarkdownThemeFor`, `docview.CodeBlock`, `docview.Callout`, `docview.CalloutKindFromAlert`, `docview.State`, `docview.ExtractOutline`, `docview.Outline` |
 | Code Editor & Diff Theme Bridge (`codeview`) | `codeview.ThemeFromMD3E`, `codeview.FontFromMD3E`, `codeview.ScrollbarFromMD3E`, `codeview.ApplyToEditor`, `codeview.ApplyToDiff`, `codeview.ConfigureEditor` |
-| Cards & Divider | `ElevatedCard`, `FilledCard`, `OutlinedCard`, `Card`, `Divider` |
+| Cards & Divider | `ElevatedCard`, `FilledCard`, `OutlinedCard`, `Card`, `CardOptions` (`ContainerColor`, `ContentColor`, `PressedScale`, `Backdrop`), `Divider` |
 | Quick Toggle & Action Tiles | `SwitchCard`, `ActionTile` |
 | Expressive Segmented List & Virtualized Data | `List`, `ListItem`, `VirtualList`, `GridView`, `DataTable`, `OutlineTable`, `DataTableCellText`, `ApplyDataTableMenuActions` |
 | Navigation Bar / Rail / Sidebar / Drawer | `NavigationBar`, `NavigationRail` (`IconOnlyWidth`, `ShowToggle`, `Footer`), `NavigationSidebar` (`NavGroup`, `NavItem`), `NavigationDrawer` |

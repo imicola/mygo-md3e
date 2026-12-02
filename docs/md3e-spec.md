@@ -192,6 +192,7 @@ MD3E 将动效分为 **Spatial（空间：位移、缩放、尺寸、圆角、�
 - **Hairline 微高光描边**：`Hairline: true` 时在未指定 `BorderWidth`（或非 Outlined Card）时绘制 `1` DIP 精致描边；亮色模式默认低透明 `OutlineVariant`（`45%`），暗色模式混入 `15% OnSurface` 后取 `42%` 透明度形成柔和微高光，高对比度模式自动提升为不透明 `Outline` 保证清晰可见；可通过 `HairlineColor` 覆盖。
 - **渐变底色与装饰槽位**：支持 `LinearGradient` 与 `RadialGradient`（复用 `ui.Element` 渐变及多边形 `FillPathGradient`/`ClipPath`），支持 Ghost-Draw 安全的 `Backdrop func(p *ui.Painter, r ui.Rect)`（在形状裁切与有效非零尺寸内执行，严禁请求动画帧或读取元素交互态）。
 - **Card 圆角档位**：`CardOptions.ShapeScale` 支持选择 MD3E 圆角令牌（如 Bento 卡片使用 `ShapeLargeIncreased` / `ShapeExtraLarge`），零值保持 `ShapeMedium`，正有限值 `Radius` 仍优先覆盖。
+- **Card Bento 强调容器与按压缩放**：`CardOptions.ContainerColor` 与 `ContentColor` 允许在启用态覆盖容器背景与前景色（未传 `ContentColor` 时通过 `Theme.ContentColorFor` 自动选择高对比度前景色并同步适配 `StateLayer`/`Ripple` 墨水色，禁用态仍遵循 MD3E 禁用令牌）；`CardOptions.PressedScale`（如 `0.975`）支持按压态以 `motion.FastSpatial` 弹簧轻微中心缩放，零值关闭，并严格遵循 `ReduceMotion` 与退场幽灵绘制安全；`CardOptions.Backdrop` 可直接配合 `shape.DrawCornerDecoration` 绘制角落半裁切有机底纹。
 
 ### 6.3 Adaptive 断点与桌面外壳
 - **WindowSizeClass 断点**：
