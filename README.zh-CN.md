@@ -220,7 +220,7 @@ func main() {
 
 ### 主题与基础设施（`md3e`）
 
-`Theme`、`ThemeOptions`、`ThemeFromSeed`、`ThemeFromColorScheme`、`DefaultTheme`、`ThemeScope`、`AnimatedThemeScope`、`LerpTheme`、`CurrentTheme`、`DefaultSeedColor`、`ShapeScale`、`DefaultShapeScale`、`Surface`、`SurfaceOptions`、`SurfaceColorForElevation`、`ApplyTonalElevation`、`ApplyElevationShadows`、`Text`、`TextWith`、`BodyText`、`LabelText`、`TitleText`、`HeadlineText`、`DisplayText`、`TextOptions`、`TruncateMode`、`TabularNums`、`ApplyTypeStyle`、`TypeStyleOf`、`AttachStateLayer`、`AttachRipple`、`IconDraw`。
+`Theme`、`ThemeOptions`、`ThemeFromSeed`、`ThemeFromColorScheme`、`DefaultTheme`、`ThemeScope`、`AnimatedThemeScope`、`LerpTheme`、`CurrentTheme`、`DefaultSeedColor`、`ShapeScale`、`DefaultShapeScale`、`ElasticIndicatorMotion`、`DefaultElasticIndicatorMotion`、`ElasticIndicatorSprings`、`ElasticIndicatorSpringOptions`、`Surface`、`SurfaceOptions`、`SurfaceColorForElevation`、`ApplyTonalElevation`、`ApplyElevationShadows`、`Text`、`TextWith`、`BodyText`、`LabelText`、`TitleText`、`HeadlineText`、`DisplayText`、`TextOptions`、`TruncateMode`、`TabularNums`、`ApplyTypeStyle`、`TypeStyleOf`、`AttachStateLayer`、`AttachRipple`、`IconDraw`。
 
 ### 操作与栏
 

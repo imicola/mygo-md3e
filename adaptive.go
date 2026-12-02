@@ -174,6 +174,9 @@ type AdaptiveScaffoldOptions struct {
 	WidthOverride float32
 	// Disabled disables navigation interactions.
 	Disabled bool
+	// IndicatorMotion optionally overrides the NavigationRail elastic indicator
+	// springs. Zero value inherits Theme.IndicatorMotion.
+	IndicatorMotion ElasticIndicatorMotion
 }
 
 type (
@@ -231,13 +234,14 @@ func AdaptiveScaffold(c *ui.Context, destinations []NavigationDestination, conte
 					expanded = &auto
 				}
 				_, liveRailW := buildNavigationRail(c.Key(adaptiveNavRailKey{}), destinations, NavigationRailOptions{
-					Selected:      selected,
-					Changed:       o.Changed,
-					Expanded:      expanded,
-					ExpandedWidth: o.RailExpandedWidth,
-					Header:        o.RailHeader,
-					Label:         navLabel,
-					Disabled:      o.Disabled,
+					Selected:        selected,
+					Changed:         o.Changed,
+					Expanded:        expanded,
+					ExpandedWidth:   o.RailExpandedWidth,
+					Header:          o.RailHeader,
+					Label:           navLabel,
+					Disabled:        o.Disabled,
+					IndicatorMotion: o.IndicatorMotion,
 				})
 				return liveRailW, true
 			}

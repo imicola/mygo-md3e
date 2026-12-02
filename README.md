@@ -220,7 +220,7 @@ The root `md3e` package builds on `tokens`, `motion`, `shape`, and `internal/mdi
 
 ### Core Primitives (`md3e`)
 
-`Theme`, `ThemeOptions`, `ThemeFromSeed`, `ThemeFromColorScheme`, `DefaultTheme`, `ThemeScope`, `AnimatedThemeScope`, `LerpTheme`, `CurrentTheme`, `DefaultSeedColor`, `ShapeScale`, `DefaultShapeScale`, `Surface`, `SurfaceOptions`, `SurfaceColorForElevation`, `ApplyTonalElevation`, `ApplyElevationShadows`, `Text`, `TextWith`, `BodyText`, `LabelText`, `TitleText`, `HeadlineText`, `DisplayText`, `TextOptions`, `TruncateMode`, `TabularNums`, `ApplyTypeStyle`, `TypeStyleOf`, `AttachStateLayer`, `AttachRipple`, `IconDraw`.
+`Theme`, `ThemeOptions`, `ThemeFromSeed`, `ThemeFromColorScheme`, `DefaultTheme`, `ThemeScope`, `AnimatedThemeScope`, `LerpTheme`, `CurrentTheme`, `DefaultSeedColor`, `ShapeScale`, `DefaultShapeScale`, `ElasticIndicatorMotion`, `DefaultElasticIndicatorMotion`, `ElasticIndicatorSprings`, `ElasticIndicatorSpringOptions`, `Surface`, `SurfaceOptions`, `SurfaceColorForElevation`, `ApplyTonalElevation`, `ApplyElevationShadows`, `Text`, `TextWith`, `BodyText`, `LabelText`, `TitleText`, `HeadlineText`, `DisplayText`, `TextOptions`, `TruncateMode`, `TabularNums`, `ApplyTypeStyle`, `TypeStyleOf`, `AttachStateLayer`, `AttachRipple`, `IconDraw`.
 
 ### Actions & Bars
 

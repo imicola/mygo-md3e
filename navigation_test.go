@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/imicola/mygo-md3e/internal/mdicon"
+	"github.com/imicola/mygo-md3e/motion"
 	"github.com/imicola/mygo-md3e/tokens"
 )
 
@@ -1495,7 +1496,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	// Forward 0 -> 3: leading bottom edge stretches far ahead of trailing top edge.
 	sel = 3
 	tt.Frame()
-	tt.Advance(52 * time.Millisecond)
+	tt.Advance(112 * time.Millisecond)
 	fMin, fMax, fCnt := verticalColorSpan(tt.Image(), probeX0, probeX1, 0, 360, cs.SecondaryContainer, 14)
 	if fCnt == 0 {
 		t.Fatal("forward worm pill missing mid-flight")
@@ -1516,7 +1517,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	// Backward 3 -> 0: leading top edge swaps role symmetrically so pill stretches upward again.
 	sel = 0
 	tt.Frame()
-	tt.Advance(52 * time.Millisecond)
+	tt.Advance(112 * time.Millisecond)
 	bMin, bMax, bCnt := verticalColorSpan(tt.Image(), probeX0, probeX1, 0, 360, cs.SecondaryContainer, 14)
 	if bCnt == 0 {
 		t.Fatal("backward worm pill missing mid-flight")
@@ -1529,7 +1530,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	// Mid-flight reversal: flip 0 -> 3 -> 1 mid-flight cleanly and settle with zero pending frames.
 	sel = 3
 	tt.Frame()
-	tt.Advance(35 * time.Millisecond)
+	tt.Advance(50 * time.Millisecond)
 	sel = 1
 	tt.Frame()
 	tt.Advance(time.Second)
@@ -1546,7 +1547,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	rtlRestH := float32(rtlR0Max - rtlR0Min + 1)
 	sel = 3
 	tt.Frame()
-	tt.Advance(52 * time.Millisecond)
+	tt.Advance(112 * time.Millisecond)
 	rmMin, rmMax, rmCnt := verticalColorSpan(tt.Image(), rtlProbeX0, rtlProbeX1, 0, 360, cs.SecondaryContainer, 14)
 	if rmCnt == 0 || float32(rmMax-rmMin+1) <= rtlRestH*1.4 {
 		t.Fatalf("RTL NavigationRail worm stretch height = %d (cnt=%d), want > %.1f", rmMax-rmMin+1, rmCnt, rtlRestH*1.4)
@@ -1597,7 +1598,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	// Forward 0 -> 3: Primary bar stretches across intervening rows, no SecondaryContainer smear.
 	barSel = 3
 	barTT.Frame()
-	barTT.Advance(52 * time.Millisecond)
+	barTT.Advance(112 * time.Millisecond)
 	bfMin, bfMax, bfCnt := verticalColorSpan(barTT.Image(), barLeftX0, barLeftX1, 0, 360, cs.Primary, 16)
 	if bfCnt == 0 || float32(bfMax-bfMin+1) <= barRestH*1.5 {
 		t.Fatalf("NavigationRailIndicatorPillWithBar forward bar height = %d (cnt=%d), want > %.1f", bfMax-bfMin+1, bfCnt, barRestH*1.5)
@@ -1617,7 +1618,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	// Backward 3 -> 0: leading top edge stretches upward, then settles back to resting height.
 	barSel = 0
 	barTT.Frame()
-	barTT.Advance(52 * time.Millisecond)
+	barTT.Advance(112 * time.Millisecond)
 	bbMin, bbMax, bbCnt := verticalColorSpan(barTT.Image(), barLeftX0, barLeftX1, 0, 360, cs.Primary, 16)
 	if bbCnt == 0 || float32(bbMax-bbMin+1) <= barRestH*1.5 {
 		t.Fatalf("NavigationRailIndicatorPillWithBar backward bar height = %d (cnt=%d), want > %.1f", bbMax-bbMin+1, bbCnt, barRestH*1.5)
@@ -1626,10 +1627,10 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	// Consecutive multi-row jump 0 -> 1 -> 3 mid-flight converges cleanly.
 	barSel = 1
 	barTT.Frame()
-	barTT.Advance(24 * time.Millisecond)
+	barTT.Advance(40 * time.Millisecond)
 	barSel = 3
 	barTT.Frame()
-	barTT.Advance(48 * time.Millisecond)
+	barTT.Advance(112 * time.Millisecond)
 	bcMin, bcMax, bcCnt := verticalColorSpan(barTT.Image(), barLeftX0, barLeftX1, 0, 360, cs.Primary, 16)
 	if bcCnt == 0 || float32(bcMax-bcMin+1) <= barRestH*1.4 {
 		t.Fatalf("consecutive jump bar height = %d (cnt=%d), want stretch > %.1f", bcMax-bcMin+1, bcCnt, barRestH*1.4)
@@ -1646,7 +1647,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	barRtlX0, barRtlX1 := int(barRtlNav.Bounds.X+barRtlNav.Bounds.W-9), int(barRtlNav.Bounds.X+barRtlNav.Bounds.W-3)
 	barSel = 0
 	barTT.Frame()
-	barTT.Advance(52 * time.Millisecond)
+	barTT.Advance(112 * time.Millisecond)
 	brMin, brMax, brCnt := verticalColorSpan(barTT.Image(), barRtlX0, barRtlX1, 0, 360, cs.Primary, 16)
 	if brCnt == 0 || float32(brMax-brMin+1) <= barRestH*1.5 {
 		t.Fatalf("RTL NavigationRailIndicatorPillWithBar stretch height = %d (cnt=%d), want > %.1f", brMax-brMin+1, brCnt, barRestH*1.5)
@@ -1703,7 +1704,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 
 	sbSelected = "alerts"
 	sbTT.Frame()
-	sbTT.Advance(48 * time.Millisecond)
+	sbTT.Advance(112 * time.Millisecond)
 	stMin, stMax, stCnt := verticalColorSpan(sbTT.Image(), sbBarX0, sbBarX1, 0, 320, cs.Primary, 16)
 	if stCnt == 0 || float32(stMax-stMin+1) <= sbRestH*1.5 {
 		t.Fatalf("NavigationSidebar Tree forward Primary bar height = %d (cnt=%d), want > %.1f", stMax-stMin+1, stCnt, sbRestH*1.5)
@@ -1722,7 +1723,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 
 	sbSelected = "home"
 	sbTT.Frame()
-	sbTT.Advance(48 * time.Millisecond)
+	sbTT.Advance(112 * time.Millisecond)
 	srMin, srMax, srCnt := verticalColorSpan(sbTT.Image(), sbBarX0, sbBarX1, 0, 320, cs.Primary, 16)
 	if srCnt == 0 || float32(srMax-srMin+1) <= sbRestH*1.5 {
 		t.Fatalf("NavigationSidebar Tree backward Primary bar height = %d (cnt=%d), want > %.1f", srMax-srMin+1, srCnt, sbRestH*1.5)
@@ -1745,7 +1746,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	sbrRestH := float32(sbr0Max - sbr0Min + 1)
 	sbSelected = "alerts"
 	sbTT.Frame()
-	sbTT.Advance(48 * time.Millisecond)
+	sbTT.Advance(112 * time.Millisecond)
 	sbrMidMin, sbrMidMax, sbrMidCnt := verticalColorSpan(sbTT.Image(), sbrBarX0, sbrBarX1, 0, 320, cs.Primary, 16)
 	if sbrMidCnt == 0 || float32(sbrMidMax-sbrMidMin+1) <= sbrRestH*1.5 {
 		t.Fatalf("NavigationSidebar Rail forward Primary bar height = %d (cnt=%d), want > %.1f", sbrMidMax-sbrMidMin+1, sbrMidCnt, sbrRestH*1.5)
@@ -1765,7 +1766,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	// Backward in Rail projection & RTL Rail stretch.
 	sbSelected = "home"
 	sbTT.Frame()
-	sbTT.Advance(48 * time.Millisecond)
+	sbTT.Advance(112 * time.Millisecond)
 	sbrRevMin, sbrRevMax, sbrRevCnt := verticalColorSpan(sbTT.Image(), sbrBarX0, sbrBarX1, 0, 320, cs.Primary, 16)
 	if sbrRevCnt == 0 || float32(sbrRevMax-sbrRevMin+1) <= sbrRestH*1.5 {
 		t.Fatalf("NavigationSidebar Rail backward Primary bar height = %d (cnt=%d), want > %.1f", sbrRevMax-sbrRevMin+1, sbrRevCnt, sbrRestH*1.5)
@@ -1778,7 +1779,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	sbrRtlX0, sbrRtlX1 := int(sbrRtlNav.Bounds.X+sbrRtlNav.Bounds.W-8), int(sbrRtlNav.Bounds.X+sbrRtlNav.Bounds.W-3)
 	sbSelected = "alerts"
 	sbTT.Frame()
-	sbTT.Advance(48 * time.Millisecond)
+	sbTT.Advance(112 * time.Millisecond)
 	sbrRtlMin, sbrRtlMax, sbrRtlCnt := verticalColorSpan(sbTT.Image(), sbrRtlX0, sbrRtlX1, 0, 320, cs.Primary, 16)
 	if sbrRtlCnt == 0 || float32(sbrRtlMax-sbrRtlMin+1) <= sbrRestH*1.5 {
 		t.Fatalf("RTL NavigationSidebar Rail Primary bar height = %d (cnt=%d), want > %.1f", sbrRtlMax-sbrRtlMin+1, sbrRtlCnt, sbrRestH*1.5)
@@ -1797,5 +1798,217 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	sbrRmMin, sbrRmMax, sbrRmCnt := verticalColorSpan(sbTT.Image(), sbrRtlX0, sbrRtlX1, 0, 320, cs.Primary, 16)
 	if sbrRmCnt == 0 || absF32(float32(sbrRmMax-sbrRmMin+1)-sbrRestH) > 2.5 {
 		t.Fatalf("ReduceMotion NavigationSidebar Rail Primary bar span=[%d,%d] (cnt=%d), want height ~%.1f", sbrRmMin, sbrRmMax, sbrRmCnt, sbrRestH)
+	}
+}
+
+func TestElasticIndicatorMotionAPIAndOverrides(t *testing.T) {
+	baseTh := ThemeFromSeed(DefaultSeedColor)
+	cs := baseTh.Colors
+	groups := []NavGroup{{
+		ID:    "core",
+		Label: "Core",
+		Items: []NavItem{
+			{ID: "home", Label: "Home", Icon: mdicon.Add.Draw},
+			{ID: "files", Label: "Files", Icon: mdicon.Edit.Draw},
+			{ID: "search", Label: "Search", Icon: mdicon.Search.Draw},
+			{ID: "alerts", Label: "Alerts", Icon: mdicon.ErrorOutline.Draw},
+		},
+	}}
+
+	// 1. Default pacing (DefaultSpatial + SlowSpatial) keeps trailing edge behind
+	// at 140ms while FastSpatial+DefaultSpatial theme override has nearly arrived.
+	probeSidebarAt := func(th *Theme, override ElasticIndicatorMotion, at time.Duration) (barMin, barMax int, alertsY float32) {
+		sel := "home"
+		exp := true
+		tt := navigationCanvas(th, 360, 320, func(c *ui.Context) {
+			ui.Row(c).FillHeight().Children(func() {
+				NavigationSidebar(c.Key("pacing-sb"), &sel, groups, SidebarOptions{
+					Label:           "PacingSidebar",
+					Expanded:        &exp,
+					IconOnlyWidth:   56,
+					IndicatorMotion: override,
+				})
+			})
+		})
+		home := sidebarItemInfo(t, tt, "Home", ui.RoleTreeItem)
+		alerts := sidebarItemInfo(t, tt, "Alerts", ui.RoleTreeItem)
+		barX0, barX1 := int(home.Bounds.X+1), int(home.Bounds.X+7)
+		sel = "alerts"
+		tt.Frame()
+		tt.Advance(at)
+		bMin, bMax, bCnt := verticalColorSpan(tt.Image(), barX0, barX1, 0, 320, cs.Primary, 16)
+		if bCnt == 0 {
+			t.Fatalf("Primary accent bar missing at %v", at)
+		}
+		tt.Advance(time.Second)
+		if tt.FramePending() {
+			t.Fatalf("NavigationSidebar did not settle after override=%+v", override)
+		}
+		return bMin, bMax, alerts.Bounds.Y + alerts.Bounds.H*0.5
+	}
+
+	defMin, defMax, targetY := probeSidebarAt(baseTh, ElasticIndicatorMotion{}, 140*time.Millisecond)
+	fastTheme := ThemeFromSeed(DefaultSeedColor, ThemeOptions{
+		IndicatorMotion: ElasticIndicatorSprings(motion.FastSpatial, motion.DefaultSpatial),
+	})
+	fastMin, fastMax, _ := probeSidebarAt(fastTheme, ElasticIndicatorMotion{}, 140*time.Millisecond)
+	// Under FastSpatial+DefaultSpatial, trailing edge is ~86% along at 140ms;
+	// under DefaultSpatial+SlowSpatial (200-350ms window), trailing edge is ~67% along.
+	if !(defMin < fastMin-8 && float32(defMax) <= targetY+16) {
+		t.Fatalf("expected DefaultSpatial+SlowSpatial trailing edge (%d..%d) to lag FastSpatial+DefaultSpatial (%d..%d) at 140ms (targetY=%.1f)",
+			defMin, defMax, fastMin, fastMax, targetY)
+	}
+
+	// Component-level override wins over Theme.IndicatorMotion (using explicit SpringOptions).
+	customMin, customMax, _ := probeSidebarAt(
+		fastTheme,
+		ElasticIndicatorSpringOptions(
+			ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.15},
+			ui.SpringOptions{Duration: 350 * time.Millisecond, Bounce: 0.05},
+		),
+		112*time.Millisecond,
+	)
+	if customMax-customMin+1 <= 24 {
+		t.Fatalf("custom SpringOptions component override did not stretch bar at 112ms: span=[%d,%d]", customMin, customMax)
+	}
+
+	// 2. Theme.IndicatorMotion survives WithPreferences and LerpTheme, and invalid
+	// inputs sanitize cleanly without panicking while ReduceMotion settles in 0 frames.
+	invalid := ElasticIndicatorSpringOptions(
+		ui.SpringOptions{Duration: 200 * time.Millisecond, Stiffness: 300}, // conflicting Duration+Stiffness
+		ui.SpringOptions{Bounce: 1.5},                                       // invalid Bounce >= 1
+	)
+	if invalid.LeadSpring != (ui.SpringOptions{}) || invalid.TrailSpring != (ui.SpringOptions{}) {
+		t.Fatalf("expected invalid SpringOptions to sanitize to zero, got %+v", invalid)
+	}
+	badToken := ElasticIndicatorSprings(motion.Token(99), motion.Token(-3))
+	if badToken.Lead != motion.DefaultSpatial || badToken.Trail != motion.SlowSpatial {
+		t.Fatalf("expected out-of-range tokens to fall back to DefaultSpatial/SlowSpatial, got %+v", badToken)
+	}
+	withPrefs := fastTheme.WithPreferences(ui.Preferences{TextScale: 1.2})
+	if withPrefs.IndicatorMotion != fastTheme.IndicatorMotion {
+		t.Fatalf("WithPreferences dropped IndicatorMotion: got %+v want %+v", withPrefs.IndicatorMotion, fastTheme.IndicatorMotion)
+	}
+	lerped := LerpTheme(baseTh, fastTheme, 0.75)
+	if lerped.IndicatorMotion != fastTheme.IndicatorMotion {
+		t.Fatalf("LerpTheme(t=0.75) did not carry IndicatorMotion: got %+v want %+v", lerped.IndicatorMotion, fastTheme.IndicatorMotion)
+	}
+
+	// ReduceMotion overrides custom indicator springs cleanly with zero pending frames.
+	rmTheme := ThemeFromSeed(DefaultSeedColor, ThemeOptions{
+		ReduceMotion:    true,
+		IndicatorMotion: ElasticIndicatorSpringOptions(ui.SpringOptions{Duration: 240 * time.Millisecond}, ui.SpringOptions{Duration: 350 * time.Millisecond}),
+	})
+	rmSel := "home"
+	rmExp := true
+	rmTT := navigationCanvas(rmTheme, 360, 320, func(c *ui.Context) {
+		ui.Row(c).FillHeight().Children(func() {
+			NavigationSidebar(c.Key("rm-override"), &rmSel, groups, SidebarOptions{
+				Expanded: &rmExp,
+			})
+		})
+	})
+	rmSel = "alerts"
+	rmTT.Frame()
+	if rmTT.FramePending() {
+		t.Fatal("ReduceMotion with custom IndicatorMotion left pending frames")
+	}
+
+	// 3. NavigationRail, PrimaryTabs, PillTabs, and AdaptiveScaffold accept and
+	// apply IndicatorMotion overrides cleanly.
+	dests := []NavigationDestination{
+		{Label: "Home", Icon: mdicon.Add.Draw},
+		{Label: "Search", Icon: mdicon.Search.Draw},
+		{Label: "Saved", Icon: mdicon.Star.Draw},
+		{Label: "Settings", Icon: mdicon.Edit.Draw},
+	}
+	railSel := 0
+	railFastTT := navigationCanvas(baseTh, 320, 360, func(c *ui.Context) {
+		ui.Row(c).FillHeight().Children(func() {
+			NavigationRail(c, dests, NavigationRailOptions{
+				Selected:        &railSel,
+				IndicatorStyle:  NavigationRailIndicatorPillWithBar,
+				IndicatorMotion: ElasticIndicatorSprings(motion.FastSpatial, motion.DefaultSpatial),
+				Label:           "FastBarRail",
+			})
+		})
+	})
+	railSel = 3
+	railFastTT.Frame()
+	railFastTT.Advance(52 * time.Millisecond)
+	rNav, _ := railFastTT.AccessByRole(ui.RoleNavigation, "FastBarRail")
+	rfMin, rfMax, rfCnt := verticalColorSpan(railFastTT.Image(), int(rNav.Bounds.X+3), int(rNav.Bounds.X+9), 0, 360, cs.Primary, 16)
+	if rfCnt == 0 || rfMax-rfMin+1 <= 24 {
+		t.Fatalf("NavigationRail FastSpatial+DefaultSpatial override did not stretch at 52ms: span=[%d,%d] cnt=%d", rfMin, rfMax, rfCnt)
+	}
+	railFastTT.Advance(time.Second)
+	if railFastTT.FramePending() {
+		t.Fatal("NavigationRail custom IndicatorMotion did not settle")
+	}
+
+	tabItems := []TabItem{{Label: "One"}, {Label: "Two"}, {Label: "Three"}}
+	pillItems := []TabItem{{Label: "First"}, {Label: "Second"}, {Label: "Third"}}
+	pSel := 0
+	gSel := 0
+	tabsTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, baseTh, func() {
+			ui.Column(c).Fill().Padding(16).Gap(12).Background(cs.Surface).Children(func() {
+				PrimaryTabs(c.Key("pt-fast"), tabItems, TabsOptions{
+					Selected:        &pSel,
+					Label:           "FastPrimaryTabs",
+					IndicatorMotion: ElasticIndicatorSprings(motion.FastSpatial, motion.DefaultSpatial),
+				}).Width(360)
+				PillTabs(c.Key("pill-fast"), pillItems, PillTabsOptions{
+					Selected:        &gSel,
+					FullWidth:       true,
+					Label:           "FastPillTabs",
+					IndicatorMotion: ElasticIndicatorSprings(motion.FastSpatial, motion.DefaultSpatial),
+				})
+			})
+		}).Fill()
+	}, 400, 180)
+	tabsTT.Frame()
+	firstPill := tabInfo(t, tabsTT, "First")
+	pillInfo, _ := tabsTT.AccessByRole(ui.RoleTabList, "FastPillTabs")
+	pillY0, pillY1 := int(firstPill.Bounds.Y+2), int(firstPill.Bounds.Y+6)
+	g0Min, g0Max, g0Cnt := horizontalColorSpan(tabsTT.Image(), int(pillInfo.Bounds.X), int(pillInfo.Bounds.X+pillInfo.Bounds.W), pillY0, pillY1, cs.Primary, 12)
+	if g0Cnt == 0 {
+		t.Fatal("FastPillTabs initial capsule missing")
+	}
+	pillRestW := float32(g0Max - g0Min + 1)
+	pSel = 2
+	gSel = 2
+	tabsTT.Frame()
+	tabsTT.Advance(52 * time.Millisecond)
+	ptInfo, _ := tabsTT.AccessByRole(ui.RoleTabList, "FastPrimaryTabs")
+	ptY0 := int(ptInfo.Bounds.Y + ptInfo.Bounds.H - tabsIndicatorHeight - 2)
+	ptY1 := int(ptInfo.Bounds.Y + ptInfo.Bounds.H)
+	if pmMin, pmMax, pmCnt := horizontalColorSpan(tabsTT.Image(), int(ptInfo.Bounds.X), int(ptInfo.Bounds.X+ptInfo.Bounds.W), ptY0, ptY1, cs.Primary, 16); pmCnt == 0 || float32(pmMax-pmMin+1) <= 48*1.4 {
+		t.Fatalf("PrimaryTabs FastSpatial override did not stretch >1.4x at 52ms: span=[%d,%d] cnt=%d", pmMin, pmMax, pmCnt)
+	}
+	if gmMin, gmMax, gmCnt := horizontalColorSpan(tabsTT.Image(), int(pillInfo.Bounds.X), int(pillInfo.Bounds.X+pillInfo.Bounds.W), pillY0, pillY1, cs.Primary, 12); gmCnt == 0 || float32(gmMax-gmMin+1) <= pillRestW*1.4 {
+		t.Fatalf("PillTabs FastSpatial override on 3 tabs did not stretch >1.4x at 52ms: span=[%d,%d] cnt=%d (restW=%.1f)", gmMin, gmMax, gmCnt, pillRestW)
+	}
+	tabsTT.Advance(time.Second)
+	if tabsTT.FramePending() {
+		t.Fatal("PrimaryTabs/PillTabs custom IndicatorMotion did not settle")
+	}
+
+	scafSel := 0
+	scafTT := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, baseTh, func() {
+			AdaptiveScaffold(c.Key("scaf-pace"), dests, func() {
+				ui.Box(c).Fill()
+			}, AdaptiveScaffoldOptions{
+				Selected:        &scafSel,
+				IndicatorMotion: ElasticIndicatorSpringOptions(ui.SpringOptions{Duration: 220 * time.Millisecond}, ui.SpringOptions{Duration: 340 * time.Millisecond}),
+			})
+		}).Fill()
+	}, 720, 400)
+	scafSel = 3
+	scafTT.Frame()
+	scafTT.Advance(time.Second)
+	if scafTT.FramePending() {
+		t.Fatal("AdaptiveScaffold with custom IndicatorMotion did not settle")
 	}
 }

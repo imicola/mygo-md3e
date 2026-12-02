@@ -96,13 +96,14 @@ type ThemeOptions struct {
 	Contrast     tokens.Contrast
 	SurfaceStyle tokens.SurfaceStyle
 	Motion       motion.Scheme
-	Density      tokens.Density
-	Font         string
-	MonoFont     string
-	TextScale    float32
-	ReduceMotion bool
-	Shapes       *ShapeScale
-	Typography   *tokens.TypographyScale
+	Density         tokens.Density
+	Font            string
+	MonoFont        string
+	TextScale       float32
+	ReduceMotion    bool
+	IndicatorMotion ElasticIndicatorMotion
+	Shapes          *ShapeScale
+	Typography      *tokens.TypographyScale
 
 	// Optional overrides for extended semantic status roles. Fields with alpha
 	// > 0 override the default semantic palette matching Dark and Contrast.
@@ -126,11 +127,12 @@ type Theme struct {
 	Density      tokens.Density
 	Typography   tokens.TypographyScale
 	Shapes       ShapeScale
-	Contrast     tokens.Contrast
-	TextScale    float32
-	ReduceMotion bool
-	Font         string
-	MonoFont     string
+	Contrast        tokens.Contrast
+	TextScale       float32
+	ReduceMotion    bool
+	IndicatorMotion ElasticIndicatorMotion
+	Font            string
+	MonoFont        string
 
 	// Extended semantic status roles used by banners, badges, and ui.Theme bridging.
 	Warning            ui.Color
@@ -239,6 +241,7 @@ func buildTheme(colors tokens.ColorScheme, seed ui.Color, hasSeed bool, o ThemeO
 		Contrast:           contrast,
 		TextScale:          scale,
 		ReduceMotion:       o.ReduceMotion,
+		IndicatorMotion:    sanitizeElasticIndicatorMotion(o.IndicatorMotion),
 		Font:               o.Font,
 		MonoFont:           o.MonoFont,
 		Warning:            o.Warning,
@@ -595,6 +598,7 @@ func sanitizeTheme(t Theme) Theme {
 	t.Shapes = sanitizeShapeScale(t.Shapes)
 	t.Contrast = sanitizeContrast(t.Contrast)
 	t.TextScale = sanitizePositiveScale(t.TextScale, 1)
+	t.IndicatorMotion = sanitizeElasticIndicatorMotion(t.IndicatorMotion)
 	fillMissingSemanticRoles(&t)
 	return t
 }
@@ -641,6 +645,9 @@ func (t *Theme) rebaseFromFollowed() Theme {
 	}
 	if cur.ReduceMotion != to.ReduceMotion {
 		base.ReduceMotion = cur.ReduceMotion
+	}
+	if cur.IndicatorMotion != to.IndicatorMotion {
+		base.IndicatorMotion = cur.IndicatorMotion
 	}
 	if cur.Font != to.Font {
 		base.Font = cur.Font
@@ -1560,6 +1567,7 @@ func LerpTheme(from, to *Theme, t float32) *Theme {
 		out.Shapes = sb.Shapes
 		out.Contrast = sb.Contrast
 		out.ReduceMotion = sb.ReduceMotion
+		out.IndicatorMotion = sb.IndicatorMotion
 		out.Font = sb.Font
 		out.MonoFont = sb.MonoFont
 	}

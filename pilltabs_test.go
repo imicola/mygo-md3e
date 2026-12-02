@@ -229,6 +229,7 @@ func TestElasticWormIndicatorPillAndSegmentedTabsRTL(t *testing.T) {
 		{Label: "One"},
 		{Label: "Two"},
 		{Label: "Three"},
+		{Label: "Four"},
 	}
 
 	for _, segmented := range []bool{false, true} {
@@ -274,10 +275,10 @@ func TestElasticWormIndicatorPillAndSegmentedTabsRTL(t *testing.T) {
 		}
 		restW := float32(r0Max - r0Min + 1)
 
-		// Forward 0 -> 2: capsule stretches elastically >1.4x rest width before settling.
-		sel = 2
+		// Forward 0 -> 3: capsule stretches elastically >1.4x rest width around 112ms before settling.
+		sel = 3
 		tt.Frame()
-		tt.Advance(52 * time.Millisecond)
+		tt.Advance(112 * time.Millisecond)
 		fMin, fMax, fCnt := horizontalColorSpan(tt.Image(), lx0, lx1, y0, y1, capColor, tol)
 		if fCnt == 0 || float32(fMax-fMin+1) <= restW*1.4 {
 			t.Fatalf("segmented=%v forward worm width = %d (cnt=%d), want > %.1f (rest %.1f)",
@@ -288,10 +289,10 @@ func TestElasticWormIndicatorPillAndSegmentedTabsRTL(t *testing.T) {
 			t.Fatalf("segmented=%v forward worm did not settle", segmented)
 		}
 
-		// Backward 2 -> 0: symmetric leftward stretch.
+		// Backward 3 -> 0: symmetric leftward stretch.
 		sel = 0
 		tt.Frame()
-		tt.Advance(52 * time.Millisecond)
+		tt.Advance(112 * time.Millisecond)
 		bMin, bMax, bCnt := horizontalColorSpan(tt.Image(), lx0, lx1, y0, y1, capColor, tol)
 		if bCnt == 0 || float32(bMax-bMin+1) <= restW*1.4 {
 			t.Fatalf("segmented=%v backward worm width = %d (cnt=%d), want > %.1f",
@@ -306,16 +307,16 @@ func TestElasticWormIndicatorPillAndSegmentedTabsRTL(t *testing.T) {
 			t.Fatalf("segmented=%v interrupted worm did not settle", segmented)
 		}
 
-		// RTL 0 -> 2 mirrors worm stretch leftward.
+		// RTL 0 -> 3 mirrors worm stretch leftward.
 		tt.SetDirection(ui.RightToLeft)
 		sel = 0
 		tt.Frame()
 		tt.Advance(time.Second)
 		rtlListInfo, _ := tt.AccessByRole(ui.RoleTabList, "WormPills")
 		rlx0, rlx1 := int(rtlListInfo.Bounds.X), int(rtlListInfo.Bounds.X+rtlListInfo.Bounds.W)
-		sel = 2
+		sel = 3
 		tt.Frame()
-		tt.Advance(52 * time.Millisecond)
+		tt.Advance(112 * time.Millisecond)
 		rtlMin, rtlMax, rtlCnt := horizontalColorSpan(tt.Image(), rlx0, rlx1, y0, y1, capColor, tol)
 		if rtlCnt == 0 || float32(rtlMax-rtlMin+1) <= restW*1.4 {
 			t.Fatalf("segmented=%v RTL worm width = %d (cnt=%d), want > %.1f",

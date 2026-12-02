@@ -61,6 +61,10 @@ type NavigationRailOptions struct {
 	// ShowToggle renders an accessible collapse/expand toggle button at the top
 	// of the rail that updates Expanded (or local state when Expanded is nil).
 	ShowToggle bool
+	// IndicatorMotion optionally overrides the leading/trailing springs of the
+	// elastic indicator. Zero value inherits Theme.IndicatorMotion (default
+	// motion.DefaultSpatial leading + motion.SlowSpatial trailing).
+	IndicatorMotion ElasticIndicatorMotion
 }
 
 // NavigationRail metrics in DIP.
@@ -112,13 +116,14 @@ type navRailIndicatorState struct {
 // it is 80 DIP wide and stacks each icon over its short label; expanded, it
 // grows to the Density default (256/192/180 DIP) or ExpandedWidth with the icon
 // and label in a row on a SecondaryContainer pill. In the default
-// NavigationRailIndicatorPill style, the pill's leading edge advances with the
-// Fast Spatial spring while the trailing edge follows with Default Spatial for
-// an Expressive elastic worm transition; in NavigationRailIndicatorPillWithBar,
-// each destination capsule cross-fades in place (FastEffects) while the leading
-// Primary accent bar stretches elastically across destinations. The rail width
-// springs between collapsed and expanded with the Default Spatial spring, and
-// reduced motion settles both at once with zero pending frames.
+// NavigationRailIndicatorPill style, the pill's leading edge advances with
+// DefaultSpatial while the trailing edge follows with SlowSpatial (configurable
+// via IndicatorMotion or Theme.IndicatorMotion) for an Expressive elastic worm
+// transition; in NavigationRailIndicatorPillWithBar, each destination capsule
+// cross-fades in place (FastEffects) while the leading Primary accent bar
+// stretches elastically across destinations. The rail width springs between
+// collapsed and expanded with the Default Spatial spring, and reduced motion
+// settles both at once with zero pending frames.
 //
 // An optional Header slot holds a FAB, and the arrows move the focus among the
 // destinations, Enter or Space choosing:
@@ -326,7 +331,7 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 			ind.elastic.jump(listCol, animChan0, animChan1, indLoTarget, indHiTarget)
 			ind.alpha = animateValue(listCol, animChan2, 1, th.Animation(motion.FastEffects), reduce)
 		} else {
-			ind.elastic.step(listCol, th, animChan0, animChan1, indLoTarget, indHiTarget, reduce)
+			ind.elastic.step(listCol, th, o.IndicatorMotion, animChan0, animChan1, indLoTarget, indHiTarget, reduce)
 			ind.alpha = animateValue(listCol, animChan2, 1, th.Animation(motion.FastEffects), reduce)
 		}
 	} else {

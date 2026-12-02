@@ -49,6 +49,10 @@ type PillTabsOptions struct {
 	Label string
 	// Disabled disables every tab in the strip.
 	Disabled bool
+	// IndicatorMotion optionally overrides the leading/trailing springs of the
+	// elastic capsule indicator. Zero value inherits Theme.IndicatorMotion
+	// (default motion.DefaultSpatial leading + motion.SlowSpatial trailing).
+	IndicatorMotion ElasticIndicatorMotion
 }
 
 type (
@@ -222,7 +226,8 @@ func pillTabsPaletteOf(th *Theme, tone PillTabsTone, segmented, disabled bool) p
 
 // PillTabs builds a Material Design 3 Expressive capsule tab bar on top of
 // ui.TabsBase: a full-pill tonal trough with an Expressive dual-edge elastic
-// active capsule (leading edge FastSpatial, trailing edge DefaultSpatial,
+// active capsule (default leading edge DefaultSpatial, trailing edge
+// SlowSpatial — configurable via IndicatorMotion or Theme.IndicatorMotion,
 // swapping symmetrically on reversals and in RTL), optional tab icons and
 // count/dot badges, full RoleTabList/RoleTab semantics, Arrow/Home/End keyboard
 // navigation (skipping disabled tabs and mirroring right-to-left), and
@@ -441,7 +446,7 @@ func buildPillTabs(c *ui.Context, items []TabItem, o PillTabsOptions, segmented 
 		if !indicator.elastic.set {
 			indicator.elastic.jump(tabs.List, pillTabsIndXKey{}, pillTabsIndWKey{}, relX, relX+targetW)
 		} else {
-			indicator.elastic.step(tabs.List, th, pillTabsIndXKey{}, pillTabsIndWKey{}, relX, relX+targetW, reduce)
+			indicator.elastic.step(tabs.List, th, o.IndicatorMotion, pillTabsIndXKey{}, pillTabsIndWKey{}, relX, relX+targetW, reduce)
 		}
 
 		if o.Scrollable && *selected != *lastSelected {

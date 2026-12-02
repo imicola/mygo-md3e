@@ -63,6 +63,10 @@ type SidebarOptions struct {
 	// 56..64 DIP). Zero uses the Density default (56 Desktop/Compact, 64
 	// Comfortable).
 	IconOnlyWidth float32
+	// IndicatorMotion optionally overrides the leading/trailing springs of the
+	// elastic Primary accent bar. Zero value inherits Theme.IndicatorMotion
+	// (default motion.DefaultSpatial leading + motion.SlowSpatial trailing).
+	IndicatorMotion ElasticIndicatorMotion
 }
 
 type navSidebarProj uint8
@@ -297,9 +301,9 @@ func NavigationSidebar(c *ui.Context, selected *string, groups []NavGroup, opts 
 				Children(o.Header)
 		}
 		if proj == navSidebarProjTree {
-			buildSidebarTreeProjection(c, th, cs, st, root, label, selected, groups, sidebarW, pendingFocusID, reduce, rtl, commitSelect)
+			buildSidebarTreeProjection(c, th, cs, st, root, label, selected, groups, sidebarW, pendingFocusID, o.IndicatorMotion, reduce, rtl, commitSelect)
 		} else {
-			buildSidebarRailProjection(c, th, cs, st, root, selected, groups, sidebarW, iconOnlyW, pendingFocusID, reduce, rtl, commitSelect)
+			buildSidebarRailProjection(c, th, cs, st, root, selected, groups, sidebarW, iconOnlyW, pendingFocusID, o.IndicatorMotion, reduce, rtl, commitSelect)
 		}
 		if o.Footer != nil {
 			ui.Column(c.Key(navSidebarFooterKey{})).
@@ -346,6 +350,7 @@ func (ind *navSidebarIndState) syncBounds(srv ui.Services, el ui.Element, tr ui.
 func stepSidebarIndicator(
 	c *ui.Context,
 	th *Theme,
+	indMotion ElasticIndicatorMotion,
 	st *navSidebarState,
 	root ui.Element,
 	proj navSidebarProj,
@@ -417,7 +422,7 @@ func stepSidebarIndicator(
 			ind.elastic.jump(host, animChan0, animChan1, startTop, startBottom)
 			host.Jump(animChan2, startAlpha)
 			if hasSel {
-				ind.elastic.step(host, th, animChan0, animChan1, targetTop, targetBottom, false)
+				ind.elastic.step(host, th, indMotion, animChan0, animChan1, targetTop, targetBottom, false)
 				ind.alpha = animateValue(host, animChan2, 1, th.Animation(motion.FastEffects), false)
 			} else {
 				ind.elastic.hasTarget = false
@@ -485,7 +490,7 @@ func stepSidebarIndicator(
 			} else {
 				ind.x = target.X
 				ind.w = target.W
-				ind.elastic.step(host, th, animChan0, animChan1, targetTop, targetBottom, reduce)
+				ind.elastic.step(host, th, indMotion, animChan0, animChan1, targetTop, targetBottom, reduce)
 				ind.alpha = animateValue(host, animChan2, 1, th.Animation(motion.FastEffects), reduce)
 			}
 		} else {
@@ -535,6 +540,7 @@ func buildSidebarTreeProjection(
 	groups []NavGroup,
 	sidebarW float32,
 	pendingFocusID string,
+	indMotion ElasticIndicatorMotion,
 	reduce bool,
 	rtl bool,
 	commitSelect func(string),
@@ -719,7 +725,7 @@ func buildSidebarTreeProjection(
 		W: max(0, sidebarW-16),
 		H: itemH,
 	}
-	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjTree, tree.Root, selRow, hasSel, fallback, nil, rtl, reduce, true)
+	ind, indAlpha, indReady := stepSidebarIndicator(c, th, indMotion, st, root, navSidebarProjTree, tree.Root, selRow, hasSel, fallback, nil, rtl, reduce, true)
 	if ind == nil {
 		return
 	}
@@ -883,6 +889,7 @@ func buildSidebarRailProjection(
 	groups []NavGroup,
 	sidebarW, iconOnlyW float32,
 	pendingFocusID string,
+	indMotion ElasticIndicatorMotion,
 	reduce bool,
 	rtl bool,
 	commitSelect func(string),
@@ -992,7 +999,7 @@ func buildSidebarRailProjection(
 		W: max(0, sidebarW-2*padX),
 		H: itemH,
 	}
-	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjRail, listCol, selEl, hasSel, fallback, &cfg, rtl, reduce, false)
+	ind, indAlpha, indReady := stepSidebarIndicator(c, th, indMotion, st, root, navSidebarProjRail, listCol, selEl, hasSel, fallback, &cfg, rtl, reduce, false)
 	if ind == nil {
 		return
 	}

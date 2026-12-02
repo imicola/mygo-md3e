@@ -43,6 +43,10 @@ type TabsOptions struct {
 	Label string
 	// Disabled disables every tab.
 	Disabled bool
+	// IndicatorMotion optionally overrides the leading/trailing springs of the
+	// elastic underline indicator. Zero value inherits Theme.IndicatorMotion
+	// (default motion.DefaultSpatial leading + motion.SlowSpatial trailing).
+	IndicatorMotion ElasticIndicatorMotion
 }
 
 // Tab bar metrics and timing, in DIP.
@@ -75,9 +79,9 @@ type tabsIndicatorState struct {
 // PrimaryTabs builds a Material Design 3 Expressive primary tab bar: a
 // ui.TabsBase with equal-width or scrollable tabs, an icon and a label each,
 // and a rounded Primary bar under the chosen tab whose leading edge advances
-// with the Fast Spatial spring while the trailing edge follows with Default
-// Spatial (inverting cleanly in RTL) for an elastic worm transition. A click, or
-// the arrows, Home or End while a tab has the focus, chooses a tab, past the
+// with DefaultSpatial while the trailing edge follows with SlowSpatial
+// (configurable via IndicatorMotion or Theme.IndicatorMotion, and inverting
+// cleanly in RTL) for an elastic worm transition. A click, or the arrows, Home or End while a tab has the focus, chooses a tab, past the
 // disabled ones, and the horizontal keys mirror right to left. The first
 // laid-out frame places the bar at once rather than sliding it in from zero.
 //
@@ -244,7 +248,7 @@ func buildTabs(c *ui.Context, items []TabItem, opts []TabsOptions, primary bool)
 		if !indicator.elastic.set {
 			indicator.elastic.jump(tabs.List, animChan1, animChan2, targetX, targetX+width)
 		} else {
-			indicator.elastic.step(tabs.List, th, animChan1, animChan2, targetX, targetX+width, reduce)
+			indicator.elastic.step(tabs.List, th, o.IndicatorMotion, animChan1, animChan2, targetX, targetX+width, reduce)
 		}
 
 		// A scrollable bar brings the chosen tab into horizontal view using its

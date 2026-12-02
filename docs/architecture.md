@@ -54,7 +54,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── surface.go              # M3/M9/M17: 无框 Tonal Surface、Elevation 阴影、暗色 E2/E3 顶部反射 (PaintTopSpecular)、高对比 1.5 DIP 边界与 Backdrop
 ├── typography.go           # M3/M9: Text、TextWith、BodyText/LabelText/TitleText/HeadlineText/DisplayText、TabularNums、ApplyTypeStyle 与 TypeStyleOf 排版辅助
 ├── choreography.go         # M18: 零 init() 动效编排底座（O/I/S 曲线、paintRamp、presence+epoch 模态宿主、anchoredTransition、staggerDelay）
-├── indicator.go            # Expressive 双向弹性蠕动指示器状态原语（Leading FastSpatial / Trailing DefaultSpatial + RTL 对称互换 + Ghost Draw 安全）
+├── indicator.go            # Expressive 双向弹性蠕动指示器状态原语（ElasticIndicatorMotion 可调配置：默认 Leading DefaultSpatial / Trailing SlowSpatial ~200-350ms + RTL 对称互换 + Ghost Draw 安全）
 ├── window_scope.go         # 以 ui.Services 绑定同步构建作用域，供外壳、表单和浮层复用
 ├── ripple.go               # M3/M18: StateLayer 状态层（paintRamp 140ms/180ms O，零树重建）与 Expressive Ripple（220ms O / 120ms I）
 ├── button.go               # M4: Expressive Button (Filled/Tonal/Elevated/Outlined/Text × XS-XL)
