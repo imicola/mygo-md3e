@@ -38,7 +38,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 │   ├── polygon.go          # RoundedPolygon 构建、CornerRounding、Cubic 序列归一化
 │   ├── catalog.go          # 35 种 MD3E 形状定义（Circle, Sunny, Cookie4..12, Heart...）
 │   ├── morph.go            # Morph(from, to) 特征对齐插值与 *ui.Path 渲染输出
-│   └── draw.go             # ui.Painter 辅助绘制/裁切函数
+│   └── draw.go             # ui.Painter 辅助绘制/裁切与角落有机装饰底纹原语（DrawShape、DrawCornerDecoration）
 ├── symbols/                # M10: 零膨胀 252 个 24×24 圆角矢量符号子包（独立无环，单图标级 DCE）
 │   ├── symbols.go          # Symbol、Custom、CustomEvenOdd、Path、Draw（兼容 md3e.IconDraw）、Stroke
 │   ├── navigation.go       # 导航、方向与窗口/布局控制符号（38）

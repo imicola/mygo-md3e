@@ -215,7 +215,7 @@ func main() {
 | 弹簧方案与令牌 | `motion.Expressive`、`motion.Standard`、`motion.FastSpatial`..`motion.SlowEffects` |
 | 规格与动画求解 | `motion.SpecOf`、`motion.Spring`、`motion.Resolve`、`motion.Snap` |
 | 35 种内置形状 | `shape.All()`、`shape.ByName`、`shape.Circle`..`shape.Heart`、`shape.RegularPolygon`、`shape.Star` |
-| 复用多边形路径与裁切缓冲 | `RoundedPolygon.WriteTo`、`shape.ClipShapeTo` |
+| 复用多边形路径、裁切与角落底纹 | `RoundedPolygon.WriteTo`、`shape.DrawShape`、`shape.DrawShapeTo`、`shape.ClipShapeTo`、`shape.DrawCornerDecoration`、`shape.CornerDecorationRect` |
 | 双向变形与裁切 | `shape.NewMorph`、`Morph.AsPath`、`shape.DrawMorph`、`shape.ClipShape` |
 
 ### 主题与基础设施（`md3e`）

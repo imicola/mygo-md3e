@@ -215,7 +215,7 @@ The root `md3e` package builds on `tokens`, `motion`, `shape`, and `internal/mdi
 | Spring Schemes & Tokens | `motion.Expressive`, `motion.Standard`, `motion.FastSpatial`..`motion.SlowEffects` |
 | Resolution Helpers | `motion.SpecOf`, `motion.Spring`, `motion.Resolve`, `motion.Snap` |
 | 35 Expressive Shapes | `shape.All()`, `shape.ByName`, `shape.Circle`..`shape.Heart`, `shape.RegularPolygon`, `shape.Star` |
-| Reusable polygon paths and clipping | `RoundedPolygon.WriteTo`, `shape.ClipShapeTo` |
+| Reusable polygon paths and clipping | `RoundedPolygon.WriteTo`, `shape.DrawShape`, `shape.DrawShapeTo`, `shape.ClipShapeTo`, `shape.DrawCornerDecoration`, `shape.CornerDecorationRect` |
 | Bidirectional Morphing | `shape.NewMorph`, `Morph.AsPath`, `shape.DrawMorph`, `shape.ClipShape` |
 
 ### Core Primitives (`md3e`)
