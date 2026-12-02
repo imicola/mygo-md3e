@@ -137,7 +137,7 @@ func main() {
 ├── internal/mdicon/   # 内置零全局注册表的 24×24 矢量图标
 ├── theme.go           # Theme（含 Density 与 MonoFont）/ ThemeFromSeed / ThemeFromColorScheme / DefaultTheme / ThemeScope / CurrentTheme
 ├── surface.go         # Surface 容器、Tonal Elevation、阴影、Hairline 微高光、渐变与 Backdrop 装饰槽
-├── typography.go      # Text / TextWith / TabularNums / TruncateMode / ApplyTypeStyle / TypeStyleOf
+├── typography.go      # Text / TextWith / BodyText / LabelText / TitleText / HeadlineText / DisplayText / TabularNums / TruncateMode / ApplyTypeStyle / TypeStyleOf
 ├── ripple.go          # AttachStateLayer / AttachRipple（DrawOver 态层与指针起点涟漪）
 ├── button.go …        # 操作与栏：Button、IconButton、ButtonGroup、SplitButton、FAB、FABMenu、FloatingToolbar、AppBar
 ├── switch.go …        # 选择与输入：Switch、Checkbox、Radio、Slider、RangeSlider、Chips、TextField、TextArea
@@ -220,7 +220,7 @@ func main() {
 
 ### 主题与基础设施（`md3e`）
 
-`Theme`、`ThemeOptions`、`ThemeFromSeed`、`ThemeFromColorScheme`、`DefaultTheme`、`ThemeScope`、`AnimatedThemeScope`、`LerpTheme`、`CurrentTheme`、`DefaultSeedColor`、`ShapeScale`、`DefaultShapeScale`、`Surface`、`SurfaceOptions`、`SurfaceColorForElevation`、`ApplyTonalElevation`、`ApplyElevationShadows`、`Text`、`TextWith`、`TextOptions`、`TruncateMode`、`TabularNums`、`ApplyTypeStyle`、`TypeStyleOf`、`AttachStateLayer`、`AttachRipple`、`IconDraw`。
+`Theme`、`ThemeOptions`、`ThemeFromSeed`、`ThemeFromColorScheme`、`DefaultTheme`、`ThemeScope`、`AnimatedThemeScope`、`LerpTheme`、`CurrentTheme`、`DefaultSeedColor`、`ShapeScale`、`DefaultShapeScale`、`Surface`、`SurfaceOptions`、`SurfaceColorForElevation`、`ApplyTonalElevation`、`ApplyElevationShadows`、`Text`、`TextWith`、`BodyText`、`LabelText`、`TitleText`、`HeadlineText`、`DisplayText`、`TextOptions`、`TruncateMode`、`TabularNums`、`ApplyTypeStyle`、`TypeStyleOf`、`AttachStateLayer`、`AttachRipple`、`IconDraw`。
 
 ### 操作与栏
 

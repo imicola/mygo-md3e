@@ -112,17 +112,72 @@ func Text(c *ui.Context, s string, role tokens.TypeRole, emphasized ...bool) ui.
 // TextWith builds a ui.Text element styled with MD3E typography, optional
 // monospace font family, tabular numerals, line clamping/truncation, and
 // foreground color override. At most one TextOptions value may be passed.
+//
+// When opts is omitted, tokens.BodyMedium is used; when opts is passed with the
+// zero Role (tokens.DisplayLarge), DisplayLarge is preserved for backward
+// compatibility. Prefer BodyText, LabelText, TitleText, or HeadlineText when
+// passing TextOptions{Color: ...} without specifying Role.
 func TextWith(c *ui.Context, s string, opts ...TextOptions) ui.Element {
+	return styledText(c, s, tokens.BodyMedium, true, opts, "TextWith")
+}
+
+// BodyText builds a ui.Text element styled for body copy, defaulting to
+// tokens.BodyMedium when opts is omitted or leaves TextOptions.Role unset (0),
+// so TextOptions{Color: ..., TabularNums: true} never falls into DisplayLarge.
+func BodyText(c *ui.Context, s string, opts ...TextOptions) ui.Element {
+	return styledText(c, s, tokens.BodyMedium, false, opts, "BodyText")
+}
+
+// LabelText builds a ui.Text element styled for compact labels and badges,
+// defaulting to tokens.LabelMedium when opts is omitted or leaves
+// TextOptions.Role unset (0).
+func LabelText(c *ui.Context, s string, opts ...TextOptions) ui.Element {
+	return styledText(c, s, tokens.LabelMedium, false, opts, "LabelText")
+}
+
+// TitleText builds a ui.Text element styled for card/pane/section titles,
+// defaulting to tokens.TitleMedium when opts is omitted or leaves
+// TextOptions.Role unset (0).
+func TitleText(c *ui.Context, s string, opts ...TextOptions) ui.Element {
+	return styledText(c, s, tokens.TitleMedium, false, opts, "TitleText")
+}
+
+// HeadlineText builds a ui.Text element styled for prominent headings,
+// defaulting to tokens.HeadlineMedium when opts is omitted or leaves
+// TextOptions.Role unset (0).
+func HeadlineText(c *ui.Context, s string, opts ...TextOptions) ui.Element {
+	return styledText(c, s, tokens.HeadlineMedium, false, opts, "HeadlineText")
+}
+
+// DisplayText builds a ui.Text element styled for hero/display numerals and
+// titles, defaulting to tokens.DisplayLarge when opts is omitted or leaves
+// TextOptions.Role unset (0).
+func DisplayText(c *ui.Context, s string, opts ...TextOptions) ui.Element {
+	return styledText(c, s, tokens.DisplayLarge, true, opts, "DisplayText")
+}
+
+func styledText(
+	c *ui.Context,
+	s string,
+	defaultRole tokens.TypeRole,
+	allowZeroRole bool,
+	opts []TextOptions,
+	caller string,
+) ui.Element {
 	if len(opts) > 1 {
-		panic("md3e: TextWith takes at most one TextOptions")
+		panic("md3e: " + caller + " takes at most one TextOptions")
 	}
-	role := tokens.BodyMedium
+	role := defaultRole
 	var o TextOptions
 	if len(opts) == 1 {
 		o = opts[0]
-		role = o.Role
-		if role < 0 || role >= tokens.TypeRoleCount {
-			role = tokens.BodyMedium
+		switch {
+		case o.Role < 0 || o.Role >= tokens.TypeRoleCount:
+			role = defaultRole
+		case o.Role == 0 && !allowZeroRole:
+			role = defaultRole
+		default:
+			role = o.Role
 		}
 	}
 

@@ -52,7 +52,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 │   └── mdicon/             # M3: 内置无外部依赖矢量路径/图标（Check, Close, Chevron, Search...）
 ├── theme.go                # M3/M9/M17: md3e.Theme（含 Density/MonoFont/SurfaceStyle）、ThemeFromSeed/ThemeFromColorScheme、ThemeScope、AnimatedThemeScope、LerpTheme 与 ui.Theme 桥接
 ├── surface.go              # M3/M9/M17: 无框 Tonal Surface、Elevation 阴影、暗色 E2/E3 顶部反射 (PaintTopSpecular)、高对比 1.5 DIP 边界与 Backdrop
-├── typography.go           # M3/M9: Text、TextWith、TabularNums、ApplyTypeStyle 与 TypeStyleOf 排版辅助
+├── typography.go           # M3/M9: Text、TextWith、BodyText/LabelText/TitleText/HeadlineText/DisplayText、TabularNums、ApplyTypeStyle 与 TypeStyleOf 排版辅助
 ├── choreography.go         # M18: 零 init() 动效编排底座（O/I/S 曲线、paintRamp、presence+epoch 模态宿主、anchoredTransition、staggerDelay）
 ├── indicator.go            # Expressive 双向弹性蠕动指示器状态原语（Leading FastSpatial / Trailing DefaultSpatial + RTL 对称互换 + Ghost Draw 安全）
 ├── window_scope.go         # 以 ui.Services 绑定同步构建作用域，供外壳、表单和浮层复用

@@ -137,7 +137,7 @@ Key conventions:
 ├── internal/mdicon/   # Zero-registry 24x24 vector icons used by library chrome
 ├── theme.go           # Theme (with Density & MonoFont), ThemeFromSeed, ThemeFromColorScheme, DefaultTheme, ThemeScope, CurrentTheme
 ├── surface.go         # Surface container, tonal elevation, shadows, Hairline, gradients, Backdrop slot
-├── typography.go      # Text, TextWith, TabularNums, TruncateMode, ApplyTypeStyle, TypeStyleOf
+├── typography.go      # Text, TextWith, BodyText/LabelText/TitleText/HeadlineText/DisplayText, TabularNums, TruncateMode, ApplyTypeStyle, TypeStyleOf
 ├── ripple.go          # AttachStateLayer, AttachRipple (DrawOver state tracking + pointer-origin ripples)
 ├── button.go …        # Actions & bars: Button, IconButton, ButtonGroup, SplitButton, FAB, FABMenu, FloatingToolbar, AppBar
 ├── switch.go …        # Selection & inputs: Switch, Checkbox, Radio, Slider, RangeSlider, Chips, TextField, TextArea
@@ -220,7 +220,7 @@ The root `md3e` package builds on `tokens`, `motion`, `shape`, and `internal/mdi
 
 ### Core Primitives (`md3e`)
 
-`Theme`, `ThemeOptions`, `ThemeFromSeed`, `ThemeFromColorScheme`, `DefaultTheme`, `ThemeScope`, `AnimatedThemeScope`, `LerpTheme`, `CurrentTheme`, `DefaultSeedColor`, `ShapeScale`, `DefaultShapeScale`, `Surface`, `SurfaceOptions`, `SurfaceColorForElevation`, `ApplyTonalElevation`, `ApplyElevationShadows`, `Text`, `TextWith`, `TextOptions`, `TruncateMode`, `TabularNums`, `ApplyTypeStyle`, `TypeStyleOf`, `AttachStateLayer`, `AttachRipple`, `IconDraw`.
+`Theme`, `ThemeOptions`, `ThemeFromSeed`, `ThemeFromColorScheme`, `DefaultTheme`, `ThemeScope`, `AnimatedThemeScope`, `LerpTheme`, `CurrentTheme`, `DefaultSeedColor`, `ShapeScale`, `DefaultShapeScale`, `Surface`, `SurfaceOptions`, `SurfaceColorForElevation`, `ApplyTonalElevation`, `ApplyElevationShadows`, `Text`, `TextWith`, `BodyText`, `LabelText`, `TitleText`, `HeadlineText`, `DisplayText`, `TextOptions`, `TruncateMode`, `TabularNums`, `ApplyTypeStyle`, `TypeStyleOf`, `AttachStateLayer`, `AttachRipple`, `IconDraw`.
 
 ### Actions & Bars
 

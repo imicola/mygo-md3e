@@ -770,6 +770,76 @@ func TestTextWithAndTabularNums(t *testing.T) {
 	}, 100, 50)
 }
 
+func TestRoleSafeTextHelpersPreserveBackwardCompatibility(t *testing.T) {
+	if tokens.DisplayLarge != 0 {
+		t.Fatalf("tokens.DisplayLarge = %d, want 0", tokens.DisplayLarge)
+	}
+	th := ThemeFromSeed(DefaultSeedColor, ThemeOptions{MonoFont: "Fira Code"})
+	var bodyRef, bodyColor, bodySmall ui.Rect
+	var labelRef, labelColor, titleRef, titleColor, headRef, headColor, dispRef, dispZero, compatDisp ui.Rect
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			ui.Column(c).Width(600).Gap(4).Children(func() {
+				Text(c, "RefBody", tokens.BodyMedium).DrawOver(func(_ *ui.Painter, r ui.Rect) { bodyRef = r })
+				BodyText(c, "ColorBody", TextOptions{Color: th.Colors.OnSurfaceVariant, TabularNums: true}).
+					DrawOver(func(_ *ui.Painter, r ui.Rect) { bodyColor = r })
+				BodyText(c, "SmallBody", TextOptions{Role: tokens.BodySmall}).
+					DrawOver(func(_ *ui.Painter, r ui.Rect) { bodySmall = r })
+
+				Text(c, "RefLabel", tokens.LabelMedium).DrawOver(func(_ *ui.Painter, r ui.Rect) { labelRef = r })
+				LabelText(c, "ColorLabel", TextOptions{Color: th.Colors.Primary, Mono: true}).
+					DrawOver(func(_ *ui.Painter, r ui.Rect) { labelColor = r })
+
+				Text(c, "RefTitle", tokens.TitleMedium).DrawOver(func(_ *ui.Painter, r ui.Rect) { titleRef = r })
+				TitleText(c, "ColorTitle", TextOptions{Color: th.Colors.OnSurface, Emphasized: true}).
+					DrawOver(func(_ *ui.Painter, r ui.Rect) { titleColor = r })
+
+				Text(c, "RefHead", tokens.HeadlineMedium).DrawOver(func(_ *ui.Painter, r ui.Rect) { headRef = r })
+				HeadlineText(c, "ColorHead", TextOptions{Color: th.Colors.OnSurface, MaxLines: 1, Truncate: TruncateEnd}).
+					DrawOver(func(_ *ui.Painter, r ui.Rect) { headColor = r })
+
+				Text(c, "RefDisp", tokens.DisplayLarge).DrawOver(func(_ *ui.Painter, r ui.Rect) { dispRef = r })
+				DisplayText(c, "ZeroDisp", TextOptions{Color: th.Colors.Primary}).
+					DrawOver(func(_ *ui.Painter, r ui.Rect) { dispZero = r })
+				TextWith(c, "CompatDisp", TextOptions{Role: tokens.DisplayLarge}).
+					DrawOver(func(_ *ui.Painter, r ui.Rect) { compatDisp = r })
+			})
+		})
+	}, 640, 600)
+
+	if tt.FramePending() {
+		t.Fatal("static role text helpers left frames pending")
+	}
+	checkSameH := func(name string, got, want ui.Rect) {
+		t.Helper()
+		if got.H <= 0 || math.Abs(float64(got.H-want.H)) > 1.5 {
+			t.Fatalf("%s height = %.1f, want ~%.1f (must not jump to DisplayLarge %.1f)", name, got.H, want.H, dispRef.H)
+		}
+	}
+	checkSameH("BodyText(TextOptions{Color})", bodyColor, bodyRef)
+	checkSameH("LabelText(TextOptions{Color})", labelColor, labelRef)
+	checkSameH("TitleText(TextOptions{Color})", titleColor, titleRef)
+	checkSameH("HeadlineText(TextOptions{Color})", headColor, headRef)
+	checkSameH("DisplayText(TextOptions{Color})", dispZero, dispRef)
+	checkSameH("TextWith(TextOptions{Role: DisplayLarge})", compatDisp, dispRef)
+	if bodySmall.H >= bodyColor.H {
+		t.Fatalf("explicit BodySmall override height %.1f should be smaller than BodyMedium %.1f", bodySmall.H, bodyColor.H)
+	}
+	if dispRef.H <= headRef.H+10 {
+		t.Fatalf("expected DisplayLarge (%.1f) strictly taller than HeadlineMedium (%.1f)", dispRef.H, headRef.H)
+	}
+
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected BodyText with 2 options to panic")
+		}
+	}()
+	ui.NewTester(func(c *ui.Context) {
+		BodyText(c, "panic", TextOptions{}, TextOptions{})
+	}, 100, 50)
+}
+
 func colorBetween(c, a, b ui.Color) bool {
 	inRange := func(v, x, y uint8) bool {
 		lo, hi := min(x, y), max(x, y)
