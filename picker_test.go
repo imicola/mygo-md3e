@@ -13,7 +13,14 @@ import (
 // pickerCanvas builds a 480x560 canvas holding build's content in a padded
 // column at the top start corner, tall enough for a docked picker.
 func pickerCanvas(th *Theme, build func(c *ui.Context)) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
+	return pickerCanvasAt(th, time.Time{}, build)
+}
+
+// pickerCanvasAt builds a 480x560 canvas with a deterministic starting clock
+// so pixel assertions on fixed calendar dates never collide with wall-clock
+// today's ring.
+func pickerCanvasAt(th *Theme, now time.Time, build func(c *ui.Context)) *ui.Tester {
+	return ui.NewTesterWith(func(c *ui.Context) {
 		ThemeScope(c, th, func() {
 			ui.Box(c).Size(480, 560).Background(canvasRGB).Padding(16).AlignItems(ui.Start).Children(func() {
 				ui.Column(c).AlignItems(ui.Start).Children(func() {
@@ -21,7 +28,7 @@ func pickerCanvas(th *Theme, build func(c *ui.Context)) *ui.Tester {
 				})
 			})
 		})
-	}, 480, 560)
+	}, 480, 560, ui.TesterOptions{Now: now})
 }
 
 // pickerDay returns a date at 9:30 in the local zone.
@@ -174,7 +181,9 @@ func TestDateRangeHighlight(t *testing.T) {
 	cs := th.Colors
 	start := pickerDay(2026, time.November, 28)
 	end := pickerDay(2026, time.December, 5)
-	tt := pickerCanvas(th, func(c *ui.Context) {
+	// Pin virtual today away from the tested range so the wall-clock date cannot
+	// overlay a today ring onto the sampled range-band pixels.
+	tt := pickerCanvasAt(th, pickerDay(2026, time.November, 15), func(c *ui.Context) {
 		DateRangePicker(c, &start, &end, DatePickerOptions{Label: "Trip"})
 	})
 	tt.Advance(time.Second)
@@ -228,6 +237,40 @@ func TestDateRangeHighlight(t *testing.T) {
 	if !sameCalendarDay(start, pickerDay(2026, time.December, 3)) ||
 		!sameCalendarDay(end, pickerDay(2026, time.December, 10)) {
 		t.Fatalf("a reversed pair chose %v..%v", start, end)
+	}
+	if tt.FramePending() {
+		t.Fatal("the range picker keeps asking for frames")
+	}
+}
+
+// TestDateRangeTodayInBand checks that when today falls inside a range band
+// (not on an endpoint), both the PrimaryContainer band and the Primary today
+// ring paint cleanly.
+func TestDateRangeTodayInBand(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	cs := th.Colors
+	today := pickerDay(2026, time.December, 2)
+	start := pickerDay(2026, time.November, 28)
+	end := pickerDay(2026, time.December, 5)
+	tt := pickerCanvasAt(th, today, func(c *ui.Context) {
+		DateRangePicker(c, &start, &end, DatePickerOptions{Label: "Trip"})
+	})
+	tt.Advance(time.Second)
+
+	mid := cellInfo(t, tt, pickerDayLabel(today))
+	if mid.Current != ui.CurrentDate || !mid.Selected {
+		t.Fatalf("today inside range got Current=%v Selected=%v, want CurrentDate and Selected", mid.Current, mid.Selected)
+	}
+	img := tt.Image()
+	midY := int(mid.Bounds.Y + mid.Bounds.H/2)
+	if outerBand := img.RGBAAt(int(mid.Bounds.X)+1, midY); !colorMatches(outerBand, cs.PrimaryContainer, 16) {
+		t.Fatalf("outer band pixel %+v is not PrimaryContainer %+v", outerBand, rgbOf(cs.PrimaryContainer))
+	}
+	if ring := img.RGBAAt(int(mid.Bounds.X)+2, midY); !colorMatches(ring, cs.Primary, 60) {
+		t.Fatalf("today ring pixel inside band %+v is not Primary %+v", ring, rgbOf(cs.Primary))
+	}
+	if innerBand := img.RGBAAt(int(mid.Bounds.X)+6, midY); !colorMatches(innerBand, cs.PrimaryContainer, 16) {
+		t.Fatalf("inner band pixel %+v is not PrimaryContainer %+v", innerBand, rgbOf(cs.PrimaryContainer))
 	}
 	if tt.FramePending() {
 		t.Fatal("the range picker keeps asking for frames")
