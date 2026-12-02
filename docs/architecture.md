@@ -145,8 +145,8 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 │   ├── stacked.go          # StackedProgress（多段占比条、RTL 镜像、悬停浮标与 TabularNums 图例）
 │   ├── metriccard.go       # MetricCard（仪表盘指标卡片、径向氛围底光与圆角贴合 Sparkline/Progress）
 │   ├── tooltip.go          # 共享 MD3E RichTooltip 浮动卡片、交互聚焦图例与坐标轴标签
-│   ├── linechart.go        # LineChart（封装 ui/chart.Plot/NewLinear/Select）
-│   ├── barchart.go         # BarChart（封装 ui/chart.NewBand/Stack/Rect/Select）
+│   ├── linechart.go        # LineChart（封装 ui/chart.Plot/NewLinear/Select，支持 EmptyText 空态与单点居中聚焦标记）
+│   ├── barchart.go         # BarChart（封装 ui/chart.NewBand/Stack/Rect/Select，支持 EmptyText 空态）
 │   ├── donutchart.go       # DonutChart（封装 ui/chart.Pie/Sector/SliceAt/Polar）
 │   ├── sparkline_test.go   # RingBuffer / SeriesPalette / AreaSparkline 零分配与像素测试
 │   ├── dashboard_test.go   # StackedProgress & MetricCard 测试

@@ -74,6 +74,10 @@ type BarChartOptions struct {
 	Label string
 	// Description provides additional accessible context.
 	Description string
+	// EmptyText optionally renders a centered MD3E empty-state label inside the
+	// plot area when no series contain finite data values (nil, empty slices,
+	// or all NaN/Inf values).
+	EmptyText string
 }
 
 type barChartLocalKey struct{}
@@ -183,8 +187,10 @@ func BarChart(c *ui.Context, series []BarSeries, opts ...BarChartOptions) ui.Ele
 	if *selPtr >= numCats {
 		*selPtr = -1
 	}
+	hasData := hasFiniteBarValues(series)
+	emptyText := o.EmptyText
 
-	enter := animateEntrance(root, th, animate, reduce)
+	enter := animateEntrance(root, th, animate && hasData, reduce)
 	growScale := clampF32(enter, 0, 1.08)
 
 	gridCol := gridLineColor(th)
@@ -213,10 +219,13 @@ func BarChart(c *ui.Context, series []BarSeries, opts ...BarChartOptions) ui.Ele
 			})
 		}
 
-		axes := chart.Axes{
-			Left:   yTicks,
-			Bottom: xBand.Ticks(),
-			Label:  md3eAxisLabel(c, th),
+		var axes chart.Axes
+		if hasData || o.EmptyText == "" {
+			axes = chart.Axes{
+				Left:   yTicks,
+				Bottom: xBand.Ticks(),
+				Label:  md3eAxisLabel(c, th),
+			}
 		}
 
 		plot := chart.Plot(c.Key("plot"), axes, func(area ui.Element) {
@@ -243,7 +252,7 @@ func BarChart(c *ui.Context, series []BarSeries, opts ...BarChartOptions) ui.Ele
 				return cats[ci] + ": " + strings.Join(parts, ", ")
 			}
 
-			if numCats > 0 {
+			if hasData && numCats > 0 {
 				if chart.Select(c, area, selPtr, bandCenters, describe) && o.OnSelect != nil {
 					o.OnSelect(*selPtr)
 				}
@@ -258,6 +267,9 @@ func BarChart(c *ui.Context, series []BarSeries, opts ...BarChartOptions) ui.Ele
 				if !rectIntersects(r, p.Visible()) {
 					return
 				}
+				if !hasData && emptyText != "" {
+					return
+				}
 				if showGrid {
 					drawDashedGrid(p, gridPath, r, yTicks, gridCol)
 				}
@@ -268,10 +280,14 @@ func BarChart(c *ui.Context, series []BarSeries, opts ...BarChartOptions) ui.Ele
 				}
 			})
 
+			if !hasData && emptyText != "" {
+				renderChartEmptyOverlay(c, th, emptyText)
+			}
+
 			activeCat := *selPtr
 
 			// Soft tonal column spotlight behind the active category band.
-			if activeCat >= 0 && activeCat < numCats {
+			if hasData && activeCat >= 0 && activeCat < numCats {
 				band := xBand.Band(activeCat)
 				padSpan := (band.Hi - band.Lo) * 0.14
 				spot := chart.Span{Lo: max(0, band.Lo-padSpan), Hi: min(1, band.Hi+padSpan)}
@@ -281,7 +297,7 @@ func BarChart(c *ui.Context, series []BarSeries, opts ...BarChartOptions) ui.Ele
 			}
 
 			// Render grouped or stacked bars with vertical tonal gradients.
-			if numCats > 0 && len(series) > 0 {
+			if hasData && numCats > 0 && len(series) > 0 {
 				switch o.Layout {
 				case BarStacked:
 					renderStackedBars(c, th, series, matrix, stacked, colors, xBand, yScale, barRadius, growScale, activeCat, st.focusedSeries, o.ShowValues, fmtVal, func(ci int) {
@@ -305,7 +321,7 @@ func BarChart(c *ui.Context, series []BarSeries, opts ...BarChartOptions) ui.Ele
 			}
 
 			// Floating MD3E RichTooltip card for active category.
-			if showTooltip && activeCat >= 0 && activeCat < numCats && len(series) > 0 {
+			if showTooltip && hasData && activeCat >= 0 && activeCat < numCats && len(series) > 0 {
 				var rows []TooltipRow
 				total := 0.0
 				maxFrac := float32(0.4)

@@ -225,3 +225,38 @@ func defaultFormatPercent(pct float64) string {
 	}
 	return fmt.Sprintf("%.1f%%", pct)
 }
+
+func hasFiniteLineValues(series []LineSeries) bool {
+	for _, s := range series {
+		for _, v := range s.Values {
+			if isFiniteF64(v) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasFiniteBarValues(series []BarSeries) bool {
+	for _, s := range series {
+		for _, v := range s.Values {
+			if isFiniteF64(v) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func renderChartEmptyOverlay(c *ui.Context, th *md3e.Theme, emptyText string) {
+	if emptyText == "" {
+		return
+	}
+	ui.Box(c).Fill().Center().PaddingX(16).PassThrough().Children(func() {
+		md3e.BodyText(c, emptyText, md3e.TextOptions{
+			Color:    th.Colors.OnSurfaceVariant,
+			MaxLines: 2,
+			Truncate: md3e.TruncateEnd,
+		}).TextAlign(ui.Center)
+	})
+}

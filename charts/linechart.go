@@ -77,6 +77,10 @@ type LineChartOptions struct {
 	Label string
 	// Description provides additional accessible context.
 	Description string
+	// EmptyText optionally renders a centered MD3E empty-state label inside the
+	// plot area when no series contain finite data points (nil, empty slices, or
+	// all NaN/Inf values).
+	EmptyText string
 }
 
 type lineChartLocalKey struct{}
@@ -133,6 +137,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 		}
 		colors[i] = col
 	}
+	hasData := hasFiniteLineValues(series)
 
 	// Compute Y scale domain safely across all finite values.
 	yScale := resolveLineYScale(series, o.YMin, o.YMax, o.HasYDomain, o.BaselineZero, yTickCount, fmtVal)
@@ -181,7 +186,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 		*selPtr = -1
 	}
 
-	enter := animateEntrance(root, th, animate, reduce)
+	enter := animateEntrance(root, th, animate && hasData, reduce)
 	revealClip := clampF32(enter, 0, 1)
 	riseScale := clampF32(enter, 0, 1.06)
 
@@ -215,10 +220,13 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 			})
 		}
 
-		axes := chart.Axes{
-			Left:   yTicks,
-			Bottom: xTicks,
-			Label:  md3eAxisLabel(c, th),
+		var axes chart.Axes
+		if hasData || o.EmptyText == "" {
+			axes = chart.Axes{
+				Left:   yTicks,
+				Bottom: xTicks,
+				Label:  md3eAxisLabel(c, th),
+			}
 		}
 
 		plot := chart.Plot(c.Key("plot"), axes, func(area ui.Element) {
@@ -248,7 +256,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 				return lineXLabel(o.Labels, idx) + ": " + strings.Join(parts, ", ")
 			}
 
-			if maxN > 0 {
+			if hasData && maxN > 0 {
 				if chart.Select(c, area, selPtr, xs, describe) && o.OnSelect != nil {
 					o.OnSelect(*selPtr)
 				}
@@ -263,6 +271,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 			yLo, yHi := yScale.Lo, yScale.Hi
 			baseFrac := clampF32(yScale.At(max(yLo, min(yHi, 0))), 0, 1)
 			curve := o.Curve
+			emptyText := o.EmptyText
 
 			gridPath := &st.gridPath
 			baselineInk := cs.OutlineVariant
@@ -271,6 +280,9 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 					return
 				}
 				if !rectIntersects(r, p.Visible()) {
+					return
+				}
+				if !hasData && emptyText != "" {
 					return
 				}
 
@@ -282,12 +294,13 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 					zy := chart.Y(r, baseFrac)
 					p.Line(r.X, zy, r.X+r.W, zy, 1.2, baselineInk)
 				}
-				if maxN == 0 || len(seriesSnap) == 0 || !(yHi > yLo) {
+				if !hasData || maxN == 0 || len(seriesSnap) == 0 || !(yHi > yLo) {
 					return
 				}
 
 				paintSeries := func() {
 					pixelW := int(math.Ceil(float64(r.W * max(1, p.Scale()))))
+					invSpan := 1.0 / (yHi - yLo)
 					for si, s := range seriesSnap {
 						if len(s.Values) == 0 {
 							continue
@@ -300,6 +313,23 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 						}
 						if dimmed {
 							col = col.Alpha(0.26)
+						}
+
+						// Single-category charts center xs[0] = 0.5 and render a
+						// prominent ringed focal marker with subtle halo instead of a
+						// nearly invisible 1 DIP stroke stub.
+						if maxN == 1 {
+							if len(s.Values) > 0 && isFiniteF64(s.Values[0]) && len(xs) > 0 {
+								yf := clampF32(float32((s.Values[0]-yLo)*invSpan), 0, 1)
+								yf = baseFrac + (yf-baseFrac)*riseScale
+								px, py := chart.X(r, xs[0]), chart.Y(r, clampF32(yf, 0, 1))
+								if !dimmed {
+									p.Fill(ui.Rect{X: px - 9, Y: py - 9, W: 18, H: 18}, col.Alpha(0.20), 9)
+								}
+								p.Fill(ui.Rect{X: px - 6, Y: py - 6, W: 12, H: 12}, surfaceBg, 6)
+								p.Fill(ui.Rect{X: px - 4, Y: py - 4, W: 8, H: 8}, col, 4)
+							}
+							continue
 						}
 
 						// Build path into per-series scratch with spring rise around baseline.
@@ -345,10 +375,14 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 						}
 						p.StrokePath(&sc.linePath, strokeW, col)
 
-						if s.ShowPoints && !dimmed {
-							invSpan := 1.0 / (yHi - yLo)
+						if !dimmed {
 							for i, v := range s.Values {
 								if i >= len(xs) || !isFiniteF64(v) {
+									continue
+								}
+								isolated := (i == 0 || !isFiniteF64(s.Values[i-1])) &&
+									(i+1 >= len(s.Values) || !isFiniteF64(s.Values[i+1]))
+								if !s.ShowPoints && !isolated {
 									continue
 								}
 								yf := clampF32(float32((v-yLo)*invSpan), 0, 1)
@@ -361,7 +395,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 					}
 				}
 
-				if revealClip < 0.999 {
+				if maxN > 1 && revealClip < 0.999 {
 					clipRect := ui.Rect{X: r.X - 6, Y: r.Y - 12, W: r.W*revealClip + 12, H: r.H + 24}
 					p.Clip(clipRect, 0, paintSeries)
 				} else {
@@ -369,8 +403,12 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 				}
 			})
 
+			if !hasData && emptyText != "" {
+				renderChartEmptyOverlay(c, th, emptyText)
+			}
+
 			// Active selection crosshair, ringed point markers, and MD3E RichTooltip card.
-			if idx := *selPtr; idx >= 0 && idx < maxN {
+			if idx := *selPtr; hasData && idx >= 0 && idx < maxN {
 				selX := xs[idx]
 				chart.RuleX(c, selX, 1).BorderWidth(0, 0, 0, 1).BorderColor(crosshairCol).BorderStyle(ui.BorderDashed).PassThrough()
 
@@ -414,17 +452,30 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 					if tipTitle != "" || len(tipRows) > 0 {
 						hAlign := ui.Start
 						marginL, marginR := float32(10), float32(0)
-						if selX > 0.55 {
-							hAlign = ui.End
-							marginL, marginR = 0, 10
-						}
+						marginT, marginB := float32(0), float32(0)
 						anchorY := clampF32(topY, 0.25, 0.92)
 						vAlign := ui.Start
-						if anchorY < 0.45 {
-							vAlign = ui.End
+						if maxN == 1 {
+							hAlign = ui.Center
+							marginL, marginR = 0, 0
+							if anchorY > 0.72 {
+								vAlign = ui.Start
+								marginT = 14
+							} else {
+								vAlign = ui.End
+								marginB = 14
+							}
+						} else {
+							if selX > 0.55 {
+								hAlign = ui.End
+								marginL, marginR = 0, 10
+							}
+							if anchorY < 0.45 {
+								vAlign = ui.End
+							}
 						}
 						chart.Anchor(c, selX, anchorY, hAlign, vAlign, func() {
-							ui.Box(c).Margin(0, marginR, 0, marginL).PassThrough().Children(func() {
+							ui.Box(c).Margin(marginT, marginR, marginB, marginL).PassThrough().Children(func() {
 								renderChartTooltipCard(c, th, tipTitle, tipRows, "", "")
 							})
 						}).PassThrough()

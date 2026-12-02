@@ -270,7 +270,7 @@ func main() {
 | 网络图与全屏灯箱（`media`） | `media.NetImage`、`media.ImageLightbox`、`media.PreloadImages`、`media.ForgetImage`、`media.ClearImageCache`、`media.SetImageHTTPClient` |
 | Expressive 音视频播放器（`media`） | `media.VideoPlayer`、`media.OpenVideo`、`media.OpenVideoURL`、`media.OpenVideoData`、`media.AudioPlayerCard`、`media.MiniPlayer`、`media.TrackInfo` |
 | 仪表盘微图表与指标卡（`charts`） | `charts.RingBuffer`、`charts.AreaSparkline`、`charts.StackedProgress`、`charts.MetricCard`、`charts.SeriesColor`、`charts.SeriesPalette` |
-| 通用统计图表（`charts`） | `charts.LineChart`、`charts.BarChart`（`BarGrouped`/`BarStacked`）、`charts.DonutChart`（环形/饼图）、`charts.TooltipRow` |
+| 通用统计图表（`charts`） | `charts.LineChart`（`EmptyText`、单点居中突出标记）、`charts.BarChart`（`BarGrouped`/`BarStacked`、`EmptyText`）、`charts.DonutChart`（环形/饼图）、`charts.TooltipRow` |
 | Markdown、流式文档与目录大纲（`docview`） | `docview.Markdown`、`docview.MarkdownStream`、`docview.Revealed`、`docview.MarkdownTheme`、`docview.MarkdownThemeFor`、`docview.CodeBlock`、`docview.Callout`、`docview.CalloutKindFromAlert`、`docview.State`、`docview.ExtractOutline`、`docview.Outline` |
 | 代码编辑器与 Diff 主题桥接（`codeview`） | `codeview.ThemeFromMD3E`、`codeview.FontFromMD3E`、`codeview.ScrollbarFromMD3E`、`codeview.ApplyToEditor`、`codeview.ApplyToDiff`、`codeview.ConfigureEditor` |
 | Card 与 Divider | `ElevatedCard`、`FilledCard`、`OutlinedCard`、`Card`、`CardOptions`（`ContainerColor`、`ContentColor`、`PressedScale`、`Backdrop`）、`Divider` |

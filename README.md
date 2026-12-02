@@ -270,7 +270,7 @@ The root `md3e` package builds on `tokens`, `motion`, `shape`, and `internal/mdi
 | Network Image & Lightbox (`media`) | `media.NetImage`, `media.ImageLightbox`, `media.PreloadImages`, `media.ForgetImage`, `media.ClearImageCache`, `media.SetImageHTTPClient` |
 | Video & Audio Players (`media`) | `media.VideoPlayer`, `media.OpenVideo`, `media.OpenVideoURL`, `media.OpenVideoData`, `media.AudioPlayerCard`, `media.MiniPlayer`, `media.TrackInfo` |
 | Dashboard Micro-Charts (`charts`) | `charts.RingBuffer`, `charts.AreaSparkline`, `charts.StackedProgress`, `charts.MetricCard`, `charts.SeriesColor`, `charts.SeriesPalette` |
-| Statistical Charts (`charts`) | `charts.LineChart`, `charts.BarChart` (`BarGrouped`/`BarStacked`), `charts.DonutChart` (`Donut`/`Pie`), `charts.TooltipRow` |
+| Statistical Charts (`charts`) | `charts.LineChart` (`EmptyText`, centered single-point marker), `charts.BarChart` (`BarGrouped`/`BarStacked`, `EmptyText`), `charts.DonutChart` (`Donut`/`Pie`), `charts.TooltipRow` |
 | Markdown, Streaming & Knowledge (`docview`) | `docview.Markdown`, `docview.MarkdownStream`, `docview.Revealed`, `docview.MarkdownTheme`, `docview.MarkdownThemeFor`, `docview.CodeBlock`, `docview.Callout`, `docview.CalloutKindFromAlert`, `docview.State`, `docview.ExtractOutline`, `docview.Outline` |
 | Code Editor & Diff Theme Bridge (`codeview`) | `codeview.ThemeFromMD3E`, `codeview.FontFromMD3E`, `codeview.ScrollbarFromMD3E`, `codeview.ApplyToEditor`, `codeview.ApplyToDiff`, `codeview.ConfigureEditor` |
 | Cards & Divider | `ElevatedCard`, `FilledCard`, `OutlinedCard`, `Card`, `CardOptions` (`ContainerColor`, `ContentColor`, `PressedScale`, `Backdrop`), `Divider` |

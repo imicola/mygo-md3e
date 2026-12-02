@@ -341,3 +341,162 @@ func TestDonutChartHoverKeyboardRTLAndSettling(t *testing.T) {
 		t.Fatal("empty DonutChart left frames pending")
 	}
 }
+
+func TestChartEmptyTextAndSinglePointLineChartReadability(t *testing.T) {
+	// 1. LineChart & BarChart EmptyText: nil series, empty slices, and all-NaN series
+	// display centered EmptyText, never select on hover, and never trigger infinite Invalidate().
+	var builds int
+	emptyTT := ui.NewTester(func(c *ui.Context) {
+		builds++
+		th := md3e.ThemeFromSeed(md3e.DefaultSeedColor)
+		md3e.ThemeScope(c, th, func() {
+			ui.Column(c).Fill().Background(th.Colors.Surface).Padding(12).Gap(12).Children(func() {
+				LineChart(c.Key("line-empty"), nil, LineChartOptions{
+					Height:    110,
+					Label:     "Empty line",
+					EmptyText: "No line metrics yet",
+				})
+				LineChart(c.Key("line-nan"), []LineSeries{{Name: "Bad", Values: []float64{math.NaN(), math.Inf(1)}}}, LineChartOptions{
+					Height:    110,
+					Label:     "NaN line",
+					EmptyText: "All samples invalid",
+				})
+				BarChart(c.Key("bar-empty"), []BarSeries{{Name: "ZeroValues", Values: nil}}, BarChartOptions{
+					Height:     110,
+					Categories: []string{"Q1", "Q2"},
+					Label:      "Empty bar",
+					EmptyText:  "No bar data available",
+				})
+			})
+		}).Fill()
+	}, 420, 420)
+	emptyTT.Frame()
+	if emptyTT.FramePending() {
+		t.Fatal("empty LineChart/BarChart with EmptyText left pending frames")
+	}
+	if !emptyTT.HasText("No line metrics yet") || !emptyTT.HasText("All samples invalid") || !emptyTT.HasText("No bar data available") {
+		t.Fatalf("expected all EmptyText states rendered, texts=%q", emptyTT.Texts())
+	}
+	for _, probe := range []struct {
+		lbl, msg string
+	}{
+		{"Empty line", "No line metrics yet"},
+		{"NaN line", "All samples invalid"},
+		{"Empty bar", "No bar data available"},
+	} {
+		plotInfo, okP := emptyTT.AccessByRole(ui.RoleGroup, probe.lbl)
+		msgR, okM := emptyTT.Find(probe.msg)
+		if !okP || !okM {
+			t.Fatalf("missing plot or EmptyText for %q: okP=%v okM=%v", probe.lbl, okP, okM)
+		}
+		if math.Abs(float64((msgR.X+msgR.W*0.5)-(plotInfo.Bounds.X+plotInfo.Bounds.W*0.5))) > 12 {
+			t.Fatalf("EmptyText %q not centered horizontally inside plot %+v: msg=%+v", probe.msg, plotInfo.Bounds, msgR)
+		}
+	}
+	buildsBefore := builds
+	emptyTT.Advance(500 * time.Millisecond)
+	if emptyTT.FramePending() || builds != buildsBefore {
+		t.Fatalf("empty charts triggered unexpected rebuilds or pending frames: pending=%v deltaBuilds=%d", emptyTT.FramePending(), builds-buildsBefore)
+	}
+
+	// BarChart with explicit zero values (e.g. [0, 0]) is finite data, not empty.
+	zeroDataTT := ui.NewTester(func(c *ui.Context) {
+		md3e.ThemeScope(c, md3e.DefaultTheme(c), func() {
+			BarChart(c.Key("bar-zero"), []BarSeries{{Name: "Errors", Values: []float64{0, 0}}}, BarChartOptions{
+				Height:     120,
+				Categories: []string{"Mon", "Tue"},
+				EmptyText:  "Should stay hidden",
+			})
+		}).Fill()
+	}, 320, 180)
+	zeroDataTT.Frame()
+	zeroDataTT.Advance(time.Second)
+	if zeroDataTT.HasText("Should stay hidden") {
+		t.Fatal("BarChart with finite zeros incorrectly rendered EmptyText")
+	}
+
+	// 2. Single-point LineChart (maxN == 1, ShowPoints == false):
+	// renders prominent centered ringed marker with halo at 50% X and shows centered tooltip on hover/focus.
+	th := md3e.ThemeFromSeed(md3e.DefaultSeedColor)
+	seriesColor := SeriesColor(th, 0)
+	sel := -1
+	var plotRect ui.Rect
+	singleTT := ui.NewTester(func(c *ui.Context) {
+		md3e.ThemeScope(c, th, func() {
+			ui.Column(c).Fill().Background(th.Colors.Surface).Padding(16).Children(func() {
+				LineChart(c.Key("single-line"), []LineSeries{
+					{Name: "GPA", Values: []float64{3.85}}, // ShowPoints intentionally false
+				}, LineChartOptions{
+					Labels:   []string{"Fall"},
+					Height:   160,
+					Selected: &sel,
+					Label:    "Single point metric",
+				}).DrawOver(func(_ *ui.Painter, r ui.Rect) { plotRect = r })
+			})
+		}).Fill()
+	}, 360, 240)
+	singleTT.Advance(900 * time.Millisecond)
+	if singleTT.FramePending() {
+		t.Fatal("single-point LineChart entrance did not settle")
+	}
+	areaInfo, ok := singleTT.AccessByRole(ui.RoleGroup, "Single point metric")
+	if !ok {
+		t.Fatal("single-point LineChart missing RoleGroup plot")
+	}
+	fallR, okFall := singleTT.Find("Fall")
+	if !okFall {
+		t.Fatal("single-point LineChart missing centered X tick label 'Fall'")
+	}
+	dotProbeX := int(fallR.X + fallR.W*0.5)
+	img := singleTT.Image()
+	matchedCore := 0
+	dotSumY, dotCntY := 0, 0
+	for y := int(areaInfo.Bounds.Y); y < int(fallR.Y); y++ {
+		for dx := -8; dx <= 8; dx++ {
+			px := img.RGBAAt(dotProbeX+dx, y)
+			if math.Abs(float64(px.R)-float64(seriesColor.R)) <= 20 &&
+				math.Abs(float64(px.G)-float64(seriesColor.G)) <= 20 &&
+				math.Abs(float64(px.B)-float64(seriesColor.B)) <= 20 {
+				matchedCore++
+				dotSumY += y
+				dotCntY++
+			}
+		}
+	}
+	if matchedCore < 20 {
+		t.Fatalf("expected prominent centered marker (>=20 core pixels above Fall label %+v), got %d (plot=%+v area=%+v)",
+			fallR, matchedCore, plotRect, areaInfo.Bounds)
+	}
+	cx := dotProbeX
+	cy := dotSumY / dotCntY
+
+	// Hover plot center -> selects index 0 and renders tooltip showing label & formatted value.
+	singleTT.Move(float32(cx), float32(cy))
+	singleTT.Frame()
+	if sel != 0 {
+		t.Fatalf("hovering single-point LineChart selected %d, want 0", sel)
+	}
+	if !singleTT.HasText("Fall") || !singleTT.HasText("3.85") {
+		t.Fatalf("single-point tooltip missing expected text (Fall / 3.85), texts=%q", singleTT.Texts())
+	}
+	singleTT.Move(2, 2)
+	singleTT.Frame()
+	if sel != -1 {
+		t.Fatalf("leaving single-point LineChart did not clear selection: got %d", sel)
+	}
+
+	// Single-point under ReduceMotion lands immediately with zero pending frames.
+	rmSingleTT := ui.NewTester(func(c *ui.Context) {
+		rmTh := md3e.ThemeFromSeed(md3e.DefaultSeedColor, md3e.ThemeOptions{ReduceMotion: true})
+		md3e.ThemeScope(c, rmTh, func() {
+			LineChart(c.Key("single-rm"), []LineSeries{{Name: "GPA", Values: []float64{3.85}}}, LineChartOptions{
+				Labels: []string{"Fall"},
+				Height: 160,
+			})
+		}).Fill()
+	}, 320, 220)
+	rmSingleTT.Frame()
+	if rmSingleTT.FramePending() {
+		t.Fatal("single-point LineChart under ReduceMotion left pending frames")
+	}
+}
