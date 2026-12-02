@@ -79,7 +79,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── editabletext.go         # M22.1: EditableText（基于 ui.EditableText 的双击/F2 就地重命名与行焦点归还）
 ├── colorpicker.go          # M22.1: ColorPicker & ColorWell（复用 ui.ColorPicker HSVA/Hex + 5 档 HCT 色阶与 L2 Popover）
 ├── popover.go              # M21.1a: Popover（ui.PopoverBase 桥接、每实例宿主键、嵌套退出传播与 L2 Flip 动效）
-├── sidesheet.go            # M21.1b: SideSheet（Standard SplitSecond 响应式降级 L3 Modal、宽幅保留与焦点归还）
+├── sidesheet.go            # M21.1b: SideSheet（Standard SplitSecond 响应式降级 L3 Modal、粘性 Header/Footer、可控滚动/内边距、宽幅保留与焦点归还）
 ├── kbd.go                  # M21.2a: KeyChord、FormatKeyChord 与非交互 Kbd 键帽（不注册重复热键）
 ├── commandpalette.go       # M21.2a: CommandPalette（窗口隔离栈、四级排序、rune 级 RichText 高亮、叶子单次执行）
 ├── findbar.go              # M21.2b: FindBar（孤立 ui.FindBar 包装、Aa/.* 正则校验与 Replace 紧凑替换行）

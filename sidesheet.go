@@ -46,6 +46,21 @@ type SideSheetOptions struct {
 	MinWidth float32
 	// MaxWidth sets the maximum width in DIP for the side sheet pane.
 	MaxWidth float32
+	// Header builds an optional sticky header pinned at the top of the side
+	// sheet above the detail body. Both SideSheetStandard and SideSheetModal
+	// keep Header non-scrolling and full-width.
+	Header func()
+	// Footer builds an optional sticky footer pinned at the bottom of the side
+	// sheet below the detail body. Both SideSheetStandard and SideSheetModal
+	// keep Footer non-scrolling and full-width.
+	Footer func()
+	// DisableScroll omits the built-in ui.Scroll wrapper around detail and hosts
+	// detail inside a flexible growing column (Grow(1).FillWidth().MinWidth(0).MinHeight(0))
+	// so callers can mount their own VirtualList, DataTable, or independent scroller.
+	DisableScroll bool
+	// DisablePadding omits the default 16 DIP padding and 12 DIP gap around
+	// detail so callers can build edge-to-edge scrolling panels or apply custom insets.
+	DisablePadding bool
 }
 
 const (
@@ -54,11 +69,15 @@ const (
 )
 
 type (
-	sideSheetWidthKey     struct{}
-	sideSheetStateKey     struct{}
-	sideSheetSplitKey     struct{}
-	sideSheetMainSlotKey  struct{}
-	sideSheetPanelSlotKey struct{}
+	sideSheetWidthKey      struct{}
+	sideSheetStateKey      struct{}
+	sideSheetSplitKey      struct{}
+	sideSheetMainSlotKey   struct{}
+	sideSheetPanelSlotKey  struct{}
+	sideSheetHeaderSlotKey struct{}
+	sideSheetScrollSlotKey struct{}
+	sideSheetBodySlotKey   struct{}
+	sideSheetFooterSlotKey struct{}
 )
 
 type sideSheetState struct {
@@ -94,6 +113,11 @@ type sideSheetState struct {
 // For lossless state retention across Standard <-> Modal parent-chain switches,
 // main should store long-lived document state in caller-owned models such as
 // *ui.ScrollState, *ui.ListState, *string, or ui.FocusBind.
+//
+// By default detail sits inside a scrolling padded column (16 DIP padding, 12 DIP
+// gap). Set Header and/or Footer to pin non-scrolling top/bottom chrome in both
+// Standard and Modal modes, and set DisableScroll / DisablePadding when hosting
+// a custom scroller such as a chat transcript, VirtualList, or DataTable.
 //
 //	md3e.SideSheet(c.Key("inspector"), &app.inspect, func() {
 //		app.buildLedger(c)
@@ -179,8 +203,9 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 		}
 	}
 
-	standardOpen := isOpen && !useModal && detail != nil
-	modalOpen := isOpen && useModal && detail != nil
+	hasDetail := detail != nil || o.Header != nil || o.Footer != nil
+	standardOpen := isOpen && !useModal && hasDetail
+	modalOpen := isOpen && useModal && hasDetail
 
 	if !st.wasOpen && isOpen {
 		st.lastOpener = captureOverlayOpener(c)
@@ -229,13 +254,7 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 			}
 		}
 		detailPane.Children(func() {
-			scroll := ui.Scroll(c).Grow(1).FillWidth().MinWidth(0).Scrollbars(false)
-			scroll.Children(func() {
-				inner := ui.Column(c).FillWidth().Padding(16).Gap(12)
-				inner.Children(func() {
-					detail()
-				})
-			})
+			buildSideSheetContent(c, o, detail)
 		})
 		if open != nil && *open && detailPane.FocusWithin() && detailPane.Shortcut(0, ui.KeyEscape) {
 			*open = false
@@ -312,7 +331,7 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 		th.Animation(motion.DefaultEffects),
 	)
 
-	if pf.visible && detail != nil {
+	if pf.visible && hasDetail {
 		exiting := pf.exiting
 		if modalOpen && st.openEpoch != pf.epoch {
 			st.openEpoch = pf.epoch
@@ -373,6 +392,7 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 				panel := ui.Column(c).
 					Width(modalW).
 					FillHeight().
+					MinHeight(0).
 					Clip().
 					Radius(panelRadii[0], panelRadii[1], panelRadii[2], panelRadii[3]).
 					Background(panelBg).
@@ -392,13 +412,7 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 
 				withOverlayOwner(c, &st.pres.children, exiting, func() {
 					panel.Children(func() {
-						scroll := ui.Scroll(c).Grow(1).FillWidth().MinWidth(0).Scrollbars(false)
-						scroll.Children(func() {
-							inner := ui.Column(c).FillWidth().Padding(16).Gap(12)
-							inner.Children(func() {
-								detail()
-							})
-						})
+						buildSideSheetContent(c, o, detail)
 					})
 				})
 
@@ -417,6 +431,52 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 	st.wasDetailFocus = standardOpen && detailPane.Valid() && detailPane.FocusWithin()
 
 	return root
+}
+
+func buildSideSheetContent(c *ui.Context, o SideSheetOptions, detail func()) {
+	if o.Header != nil {
+		ui.Column(c.Key(sideSheetHeaderSlotKey{})).
+			FillWidth().
+			MinWidth(0).
+			Shrink(0).
+			Children(o.Header)
+	}
+	if o.DisableScroll {
+		body := ui.Column(c.Key(sideSheetBodySlotKey{})).
+			Grow(1).
+			FillWidth().
+			MinWidth(0).
+			MinHeight(0)
+		if !o.DisablePadding {
+			body.Padding(16).Gap(12)
+		}
+		if detail != nil {
+			body.Children(detail)
+		}
+	} else {
+		scroll := ui.Scroll(c.Key(sideSheetScrollSlotKey{})).
+			Grow(1).
+			FillWidth().
+			MinWidth(0).
+			MinHeight(0).
+			Scrollbars(false)
+		scroll.Children(func() {
+			inner := ui.Column(c).FillWidth().MinWidth(0)
+			if !o.DisablePadding {
+				inner.Padding(16).Gap(12)
+			}
+			if detail != nil {
+				inner.Children(detail)
+			}
+		})
+	}
+	if o.Footer != nil {
+		ui.Column(c.Key(sideSheetFooterSlotKey{})).
+			FillWidth().
+			MinWidth(0).
+			Shrink(0).
+			Children(o.Footer)
+	}
 }
 
 func restoreHandlePreserving(c *ui.Context, wp weak.Pointer[ui.Handle]) bool {

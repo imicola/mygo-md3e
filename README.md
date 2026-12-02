@@ -150,7 +150,7 @@ Key conventions:
 ├── editabletext.go    # EditableText (ui.EditableText wrapper with inline rename & list F2 focus return)
 ├── colorpicker.go     # ColorPicker & ColorWell (ui.ColorPicker HSVA/Hex + 5-stop HCT tonal swatches & L2 Popover)
 ├── popover.go         # Popover (ui.PopoverBase wrapper, per-instance host key, nested exit cascade & L2 Flip motion)
-├── sidesheet.go       # SideSheet (Standard SplitSecond inline resizing with Modal L3 auto-downgrade & focus return)
+├── sidesheet.go       # SideSheet (Standard SplitSecond inline resizing with Modal L3 auto-downgrade, sticky Header/Footer, DisableScroll/DisablePadding & focus return)
 ├── kbd.go             # KeyChord, FormatKeyChord & non-interactive Kbd shortcut cap
 ├── commandpalette.go  # CommandPalette (per-window stack, 4-key stable sort, rune-level RichText highlights)
 ├── findbar.go         # FindBar (isolated ui.FindBar wrapper, CaseSensitive/Regex validation & Replace row)

@@ -375,3 +375,199 @@ func TestSideSheetModalRadiiRTLAndL3Keyframes(t *testing.T) {
 		t.Fatal("ReduceMotion Modal SideSheet close left pending frames")
 	}
 }
+
+func TestSideSheetStickyHeaderFooterAndControllableScroll(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor, ThemeOptions{ReduceMotion: true})
+
+	for _, mode := range []SideSheetMode{SideSheetStandard, SideSheetModal} {
+		modeName := "Standard"
+		if mode == SideSheetModal {
+			modeName = "Modal"
+		}
+		t.Run(modeName+"_StickyHeaderFooterScroll", func(t *testing.T) {
+			open := true
+			sheetW := float32(300)
+			var headerR, firstItemR, midItemR, lastItemR, footerR ui.Rect
+
+			tt := ui.NewTester(func(c *ui.Context) {
+				ThemeScope(c, th, func() {
+					SideSheet(c.Key("sticky"), &open, func() {
+						ui.Column(c).Fill().Padding(16).Children(func() {
+							Button(c.Key("main-btn"), "Main Button")
+						})
+					}, func() {
+						ui.Box(c).FillWidth().Height(24).DrawOver(func(_ *ui.Painter, r ui.Rect) {
+							firstItemR = r
+						}).Children(func() {
+							Text(c, "Top Item", tokens.BodyMedium)
+						})
+						ui.Box(c).FillWidth().Height(140)
+						ui.Box(c).FillWidth().Height(24).DrawOver(func(_ *ui.Painter, r ui.Rect) {
+							midItemR = r
+						}).Children(func() {
+							Text(c, "Middle Item", tokens.BodyMedium)
+						})
+						ui.Box(c).FillWidth().Height(360)
+						ui.Box(c).FillWidth().Height(24).DrawOver(func(_ *ui.Painter, r ui.Rect) {
+							lastItemR = r
+						}).Children(func() {
+							Text(c, "Bottom Item", tokens.BodyMedium)
+						})
+					}, SideSheetOptions{
+						Mode:  mode,
+						Label: "Assistant",
+						Width: &sheetW,
+						Header: func() {
+							ui.Row(c).FillWidth().Height(44).Padding(8, 16).AlignItems(ui.Center).
+								DrawOver(func(_ *ui.Painter, r ui.Rect) { headerR = r }).
+								Children(func() {
+									Text(c, "Sticky Header", tokens.TitleSmall, true)
+								})
+						},
+						Footer: func() {
+							ui.Row(c).FillWidth().Height(48).Padding(8, 16).AlignItems(ui.Center).
+								DrawOver(func(_ *ui.Painter, r ui.Rect) { footerR = r }).
+								Children(func() {
+									Button(c.Key("send"), "Send")
+								})
+						},
+					})
+				}).Fill()
+			}, 960, 360)
+			tt.Frame()
+
+			if headerR.H < 43 || headerR.Y > 1 {
+				t.Fatalf("%s Header rect = %+v, want pinned at top height 44", modeName, headerR)
+			}
+			if footerR.H < 47 || absF32((footerR.Y+footerR.H)-360) > 1 {
+				t.Fatalf("%s Footer rect = %+v, want pinned at bottom y+h=360", modeName, footerR)
+			}
+			if absF32(headerR.W-300) > 1 || absF32(footerR.W-300) > 1 {
+				t.Fatalf("%s Header/Footer should span full sheet width 300: header=%+v footer=%+v", modeName, headerR, footerR)
+			}
+			// Default padding of 16 keeps firstItemR inset from sheet edge and below header.
+			if absF32((firstItemR.X-headerR.X)-16) > 1 {
+				t.Fatalf("%s default body padding = %.1f, want 16", modeName, firstItemR.X-headerR.X)
+			}
+			if firstItemR.Y < headerR.Y+headerR.H {
+				t.Fatalf("%s firstItemR %+v overlaps header %+v", modeName, firstItemR, headerR)
+			}
+
+			headerBefore := headerR
+			footerBefore := footerR
+			midBeforeY := midItemR.Y
+			midX := headerR.X + headerR.W*0.5
+			midY := headerR.Y + headerR.H + 60
+			tt.Scroll(midX, midY, 0, 120)
+			tt.Frame()
+
+			if absF32((midBeforeY-midItemR.Y)-120) > 2 {
+				t.Fatalf("%s middle scroll did not move body upward by 120: before=%.1f after=%.1f", modeName, midBeforeY, midItemR.Y)
+			}
+			if headerR != headerBefore || footerR != footerBefore {
+				t.Fatalf("%s sticky Header/Footer moved during body scroll: header %+v->%+v, footer %+v->%+v",
+					modeName, headerBefore, headerR, footerBefore, footerR)
+			}
+			tt.Scroll(midX, midY, 0, 400)
+			tt.Frame()
+			if lastItemR.W <= 0 || lastItemR.Y >= footerR.Y {
+				t.Fatalf("%s scrolling to end did not bring Bottom Item into body viewport: last=%+v footer=%+v", modeName, lastItemR, footerR)
+			}
+
+			// Escape closes both Standard (when focus inside) and Modal sheets.
+			if mode == SideSheetStandard {
+				tt.Click("Send")
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if open {
+				t.Fatalf("%s Escape did not close sheet", modeName)
+			}
+		})
+
+		t.Run(modeName+"_DisableScrollAndDisablePadding", func(t *testing.T) {
+			open := true
+			sheetW := float32(280)
+			var panelR, bodyR, customScrollR ui.Rect
+			var scrollSt ui.ScrollState
+			scrollSt.Y = 0
+
+			tt := ui.NewTester(func(c *ui.Context) {
+				ThemeScope(c, th, func() {
+					SideSheet(c.Key("custom-scroll"), &open, func() {
+						ui.Box(c).Fill()
+					}, func() {
+						ui.Column(c).Fill().DrawOver(func(_ *ui.Painter, r ui.Rect) {
+							bodyR = r
+						}).Children(func() {
+							ui.Scroll(c.Key("inner-log")).Grow(1).FillWidth().MinWidth(0).MinHeight(0).
+								TrackScroll(&scrollSt).
+								DrawOver(func(_ *ui.Painter, r ui.Rect) { customScrollR = r }).
+								Children(func() {
+									ui.Box(c).FillWidth().Height(500).Children(func() {
+										Text(c, "Log Line 1", tokens.BodySmall)
+									})
+								})
+						})
+					}, SideSheetOptions{
+						Mode:           mode,
+						Label:          "Logs",
+						Width:          &sheetW,
+						DisableScroll:  true,
+						DisablePadding: true,
+						Header: func() {
+							ui.Box(c).FillWidth().Height(40).DrawOver(func(_ *ui.Painter, r ui.Rect) {
+								panelR = r
+							}).Children(func() {
+								Text(c, "Log Header", tokens.TitleSmall)
+							})
+						},
+						Footer: func() {
+							ui.Box(c).FillWidth().Height(36).Children(func() {
+								Text(c, "Log Footer", tokens.LabelSmall)
+							})
+						},
+					})
+				}).Fill()
+			}, 960, 320)
+			tt.Frame()
+
+			// Only the caller's inner-log scroller should exist (one RoleScroll).
+			scrollCount := 0
+			for _, info := range tt.AccessAll() {
+				if info.Role == ui.RoleScroll {
+					scrollCount++
+				}
+			}
+			if scrollCount != 1 {
+				t.Fatalf("%s expected exactly 1 RoleScroll (caller-owned), got %d", modeName, scrollCount)
+			}
+			// Edge-to-edge DisablePadding puts bodyR flush at panelR.X and width 280.
+			if absF32(bodyR.X-panelR.X) > 0.5 || absF32(bodyR.W-280) > 0.5 {
+				t.Fatalf("%s DisablePadding bodyR = %+v, want X=%.1f W=280", modeName, bodyR, panelR.X)
+			}
+			wantBodyH := float32(320 - 40 - 36)
+			if absF32(customScrollR.H-wantBodyH) > 1 {
+				t.Fatalf("%s customScrollR height = %.1f, want %.1f between Header(40) and Footer(36)",
+					modeName, customScrollR.H, wantBodyH)
+			}
+
+			// Scrolling caller's TrackScroll moves independent of sticky Header/Footer.
+			tt.Scroll(customScrollR.X+customScrollR.W*0.5, customScrollR.Y+customScrollR.H*0.5, 0, 140)
+			tt.Frame()
+			if scrollSt.Y <= 0 {
+				t.Fatalf("%s caller-owned Scroll did not scroll on wheel: Y=%.1f", modeName, scrollSt.Y)
+			}
+			if tt.FramePending() {
+				t.Fatalf("%s ReduceMotion SideSheet left pending frames", modeName)
+			}
+
+			// Verify RTL mirrors panel position cleanly with Header/Footer/DisableScroll.
+			tt.SetDirection(ui.RightToLeft)
+			tt.Frame()
+			if panelR.X > 1 {
+				t.Fatalf("%s RTL SideSheet panelR.X = %.1f, want anchored on left [0..280]", modeName, panelR.X)
+			}
+		})
+	}
+}
