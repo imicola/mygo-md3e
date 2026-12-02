@@ -94,7 +94,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── list.go                 # M7: Expressive List & ListItem（分段圆角、前/尾槽位）
 ├── navbar.go               # M7: NavigationBar
 ├── navrail.go              # M7/M19: NavigationRail（支持折叠/展开、IconOnlyWidth 56-64 DIP + PlainTooltip、ShowToggle、Footer 与导引竖条）
-├── navsidebar.go           # M19: NavigationSidebar（TreeBase 展开树 / 图标 Rail / Compact 底栏三态投影与 ID 焦点跟随）
+├── navsidebar.go           # M19: NavigationSidebar（TreeBase 展开树 / 图标 Rail / Compact 底栏三态投影、Tree/Rail 粘性 Header/Footer、父容器滑动指示器跨投影继承与 ID 焦点跟随）
 ├── transition.go           # M8/M18: 页面切换过渡容器（PageTransition / AnimatedContent：FadeThrough 90ms I + 180ms O 顺序两段 / SharedAxis 24 DIP + 120ms I / None）
 ├── routerview.go           # M19: RouterView、HistoryButtons 与 Link（对齐 ui.Router 历史、TransitionMatch 与嵌套 Route.View）
 ├── tabstrip.go             # M19: TabStrip（桌面多文档标签栏：Pinned 分区、中键关闭、批量快照、拖拽重排与越窗 OnDetach）

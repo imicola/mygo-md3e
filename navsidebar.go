@@ -49,7 +49,13 @@ type SidebarOptions struct {
 	// or collapses into an icon-only rail (false). When nil, local state
 	// initialized to true is used.
 	Expanded *bool
-	// Footer builds an optional bottom-pinned slot below the groups.
+	// Header builds an optional top-pinned slot above the scrollable groups in
+	// desktop/expanded Tree and icon-only Rail projections. It is intentionally
+	// omitted in the Compact bottom-bar projection.
+	Header func()
+	// Footer builds an optional bottom-pinned slot below the groups in
+	// desktop/expanded Tree and icon-only Rail projections. It is intentionally
+	// omitted in the Compact bottom-bar projection.
 	Footer func()
 	// OnSelected runs after the user chooses a new destination ID.
 	OnSelected func(id string)
@@ -72,6 +78,7 @@ type (
 	navSidebarStateKey      struct{}
 	navSidebarTreeKey       struct{}
 	navSidebarScrollKey     struct{}
+	navSidebarHeaderKey     struct{}
 	navSidebarFooterKey     struct{}
 	navSidebarGroupKey      struct{ id string }
 	navSidebarGroupHeadKey  struct{ id string }
@@ -82,9 +89,36 @@ type (
 	navSidebarMoreMenuKey   struct{}
 )
 
+type sidebarIndicatorCarry struct {
+	valid    bool
+	proj     navSidebarProj
+	hasSel   bool
+	rootRelY float32
+	h        float32
+	alpha    float32
+}
+
+type navSidebarIndState struct {
+	set              bool
+	hasSel           bool
+	needsInitialSnap bool
+	pendingCarry     bool
+	needsMeasureSync bool
+	x, y, w, h       float32
+	alpha            float32
+	builtRelX        float32
+	builtRelY        float32
+	builtItemW       float32
+	builtItemH       float32
+	paintedListX     float32
+	paintedListY     float32
+	paintedListValid bool
+}
+
 type navSidebarState struct {
 	prevProj navSidebarProj
 	handles  map[string]*ui.Handle
+	carry    sidebarIndicatorCarry
 }
 
 type navSidebarGroupState struct {
@@ -108,11 +142,13 @@ func (s *navSidebarState) handle(id string) *ui.Handle {
 // NavigationSidebar builds an adaptive desktop navigation sidebar that projects
 // a single NavGroup/NavItem model into:
 //   - Expanded tree navigation (ui.TreeBase with Arrow/Home/End/Left/Right and
-//     first-letter type-select, external IconDraw, Badges, and ContextMenu),
-//   - Collapsed icon-only rail (56..64 DIP with PlainTooltips and smooth
-//     DefaultSpatial width spring), or
+//     first-letter type-select, external IconDraw, Badges, ContextMenu, and a
+//     parent-tracked sliding selection indicator with leading accent bar),
+//   - Collapsed icon-only rail (56..64 DIP with PlainTooltips, shared vertical
+//     sliding indicator inheriting position across Tree <-> Rail switches, and
+//     smooth DefaultSpatial width spring), or
 //   - Compact bottom bar + overflow menu when placed inside AppShell at
-//     WindowCompact.
+//     WindowCompact (omitting desktop Header and Footer slots).
 //
 // Only one interactive projection is built per frame, and keyboard focus is
 // transferred across projection changes by stable NavItem.ID when focus was
@@ -246,20 +282,27 @@ func NavigationSidebar(c *ui.Context, selected *string, groups []NavGroup, opts 
 	}
 
 	root.Children(func() {
+		slotPadX := float32(10)
+		if proj == navSidebarProjRail {
+			slotPadX = navRailIconOnlyPadX
+		}
+		if o.Header != nil {
+			ui.Column(c.Key(navSidebarHeaderKey{})).
+				FillWidth().
+				Shrink(0).
+				Padding(10, slotPadX, 10, slotPadX).
+				Children(o.Header)
+		}
 		if proj == navSidebarProjTree {
-			buildSidebarTreeProjection(c, th, cs, st, label, selected, groups, pendingFocusID, reduce, rtl, commitSelect)
+			buildSidebarTreeProjection(c, th, cs, st, root, label, selected, groups, sidebarW, pendingFocusID, reduce, rtl, commitSelect)
 		} else {
-			buildSidebarRailProjection(c, th, cs, st, selected, groups, sidebarW, iconOnlyW, pendingFocusID, reduce, rtl, commitSelect)
+			buildSidebarRailProjection(c, th, cs, st, root, selected, groups, sidebarW, iconOnlyW, pendingFocusID, reduce, rtl, commitSelect)
 		}
 		if o.Footer != nil {
-			padX := float32(10)
-			if proj == navSidebarProjRail {
-				padX = navRailIconOnlyPadX
-			}
 			ui.Column(c.Key(navSidebarFooterKey{})).
 				FillWidth().
 				Shrink(0).
-				Padding(10, padX, 10, padX).
+				Padding(10, slotPadX, 10, slotPadX).
 				Children(o.Footer)
 		}
 	})
@@ -284,14 +327,203 @@ func sidebarItemKey(it *NavItem, gi, ii int) string {
 	return fmt.Sprintf("__item_%d_%d", gi, ii)
 }
 
+func stepSidebarIndicator(
+	c *ui.Context,
+	th *Theme,
+	st *navSidebarState,
+	root ui.Element,
+	proj navSidebarProj,
+	host ui.Element,
+	selEl ui.Element,
+	hasSel bool,
+	fallback ui.Rect,
+	reduce bool,
+) (*navSidebarIndState, float32, bool) {
+	if !host.Valid() {
+		return nil, 0, false
+	}
+	ind := localPtr(host, navRailIndStateKey{}, func() *navSidebarIndState {
+		return &navSidebarIndState{}
+	})
+	ind.paintedListValid = false
+	ind.needsMeasureSync = false
+
+	hostBox := host.LayoutBounds()
+	rootBox := root.LayoutBounds()
+	var selBox ui.Rect
+	if hasSel && selEl.Valid() {
+		selBox = selEl.LayoutBounds()
+	}
+	hasHostLayout := hostBox.W > 0 && hostBox.H > 0
+	hasMeasured := hasHostLayout && (!hasSel || (selBox.W > 0 && selBox.H > 0))
+
+	target := fallback
+	if hasSel && hasMeasured {
+		target = ui.Rect{
+			X: selBox.X - hostBox.X,
+			Y: selBox.Y - hostBox.Y,
+			W: selBox.W,
+			H: selBox.H,
+		}
+	}
+
+	hasCarry := st != nil && st.carry.valid && st.carry.proj != proj &&
+		(st.carry.proj == navSidebarProjTree || st.carry.proj == navSidebarProjRail)
+
+	applyCarry := func() {
+		ind.pendingCarry = false
+		startY := target.Y
+		if rootBox.H > 0 && hasHostLayout {
+			startY = st.carry.rootRelY - (hostBox.Y - rootBox.Y)
+		}
+		startH := st.carry.h
+		if startH <= 0 {
+			startH = target.H
+		}
+		startAlpha := clampF32(st.carry.alpha, 0, 1)
+
+		ind.x = target.X
+		ind.w = target.W
+		if reduce {
+			ind.y = host.Jump(animChan0, target.Y)
+			ind.h = host.Jump(animChan1, target.H)
+			ind.alpha = host.Jump(animChan2, boolFloat(hasSel))
+		} else {
+			host.Jump(animChan0, startY)
+			host.Jump(animChan1, startH)
+			host.Jump(animChan2, startAlpha)
+			if hasSel {
+				ind.y = animateValue(host, animChan0, target.Y, th.Animation(motion.FastSpatial), false)
+				ind.h = animateValue(host, animChan1, target.H, th.Animation(motion.FastSpatial), false)
+				ind.alpha = animateValue(host, animChan2, 1, th.Animation(motion.FastEffects), false)
+			} else {
+				ind.y = startY
+				ind.h = startH
+				ind.alpha = animateValue(host, animChan2, 0, th.Animation(motion.FastEffects), false)
+			}
+		}
+		ind.hasSel = hasSel
+		st.carry.proj = proj
+	}
+
+	switch {
+	case !ind.set:
+		ind.set = true
+		ind.x = target.X
+		ind.w = target.W
+		if !hasMeasured {
+			if hasCarry && st.carry.hasSel {
+				ind.pendingCarry = true
+			} else {
+				ind.needsInitialSnap = true
+			}
+			ind.y = host.Jump(animChan0, target.Y)
+			ind.h = host.Jump(animChan1, target.H)
+			ind.alpha = host.Jump(animChan2, 0)
+			ind.hasSel = hasSel
+		} else if hasCarry && st.carry.hasSel {
+			applyCarry()
+		} else {
+			ind.y = host.Jump(animChan0, target.Y)
+			ind.h = host.Jump(animChan1, target.H)
+			ind.alpha = host.Jump(animChan2, boolFloat(hasSel))
+			ind.hasSel = hasSel
+		}
+
+	case ind.needsInitialSnap:
+		ind.x = target.X
+		ind.w = target.W
+		if hasMeasured {
+			ind.needsInitialSnap = false
+			ind.y = host.Jump(animChan0, target.Y)
+			ind.h = host.Jump(animChan1, target.H)
+			ind.alpha = host.Jump(animChan2, boolFloat(hasSel))
+			ind.hasSel = hasSel
+		} else {
+			ind.alpha = 0
+		}
+
+	case ind.pendingCarry:
+		ind.x = target.X
+		ind.w = target.W
+		if hasMeasured {
+			applyCarry()
+		} else {
+			ind.alpha = 0
+		}
+
+	default:
+		if hasSel {
+			if !hasMeasured {
+				ind.needsMeasureSync = true
+				ind.alpha = clampF32(ind.alpha, 0, 1)
+			} else if !ind.hasSel {
+				ind.x = target.X
+				ind.w = target.W
+				ind.y = host.Jump(animChan0, target.Y)
+				ind.h = host.Jump(animChan1, target.H)
+				ind.alpha = animateValue(host, animChan2, 1, th.Animation(motion.FastEffects), reduce)
+				ind.hasSel = true
+			} else {
+				ind.x = target.X
+				ind.w = target.W
+				ind.y = animateValue(host, animChan0, target.Y, th.Animation(motion.FastSpatial), reduce)
+				ind.h = animateValue(host, animChan1, target.H, th.Animation(motion.FastSpatial), reduce)
+				ind.alpha = animateValue(host, animChan2, 1, th.Animation(motion.FastEffects), reduce)
+			}
+		} else {
+			ind.hasSel = false
+			ind.alpha = animateValue(host, animChan2, 0, th.Animation(motion.FastEffects), reduce)
+		}
+	}
+
+	ind.builtRelX = target.X
+	ind.builtRelY = target.Y
+	ind.builtItemW = target.W
+	ind.builtItemH = target.H
+
+	indAlpha := clampF32(ind.alpha, 0, 1)
+	if st != nil && !ind.needsInitialSnap && !ind.pendingCarry && !ind.needsMeasureSync && hasHostLayout && rootBox.H > 0 {
+		st.carry = sidebarIndicatorCarry{
+			valid:    true,
+			proj:     proj,
+			hasSel:   ind.hasSel,
+			rootRelY: (hostBox.Y - rootBox.Y) + ind.y,
+			h:        ind.h,
+			alpha:    indAlpha,
+		}
+	}
+
+	if hasSel && selEl.Valid() {
+		srv := c.Services()
+		selEl.Draw(func(_ *ui.Painter, tr ui.Rect) {
+			if !selEl.Valid() || !ind.paintedListValid || tr.W <= 0 || tr.H <= 0 {
+				return
+			}
+			if ind.needsInitialSnap || ind.pendingCarry || ind.needsMeasureSync ||
+				absF32((tr.Y-ind.paintedListY)-ind.builtRelY) > 0.5 ||
+				absF32((tr.X-ind.paintedListX)-ind.builtRelX) > 0.5 ||
+				absF32(tr.H-ind.builtItemH) > 0.5 ||
+				absF32(tr.W-ind.builtItemW) > 0.5 {
+				srv.Invalidate()
+			}
+		})
+	}
+
+	indReady := ind.set && !ind.needsInitialSnap && !ind.pendingCarry && indAlpha > 0.001 && ind.h > 0
+	return ind, indAlpha, indReady
+}
+
 func buildSidebarTreeProjection(
 	c *ui.Context,
 	th *Theme,
 	cs tokens.ColorScheme,
 	st *navSidebarState,
+	root ui.Element,
 	label string,
 	selected *string,
 	groups []NavGroup,
+	sidebarW float32,
 	pendingFocusID string,
 	reduce bool,
 	rtl bool,
@@ -308,9 +540,13 @@ func buildSidebarTreeProjection(
 	}
 	itemRadius := min(th.Shapes.Radius(tokens.ShapeLarge), itemH*0.5)
 
+	var tree ui.TreeParts
+	var rowIDs []string
+	var rowEls []ui.Element
+
 	ui.Column(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		ui.Scroll(c.Key(navSidebarScrollKey{})).Fill().Children(func() {
-			tree := ui.TreeBase(c.Key(navSidebarTreeKey{}))
+			tree = ui.TreeBase(c.Key(navSidebarTreeKey{}))
 			tree.Root.FillWidth().Padding(8, 8, 8, 8).Gap(4).Label(label)
 			tree.Root.Children(func() {
 				siblingDir := 0
@@ -347,7 +583,9 @@ func buildSidebarTreeProjection(
 									})
 							}
 							for ii := range g.Items {
-								buildSidebarTreeItem(c, th, cs, st, tree, &g.Items[ii], gi, ii, itemH, itemRadius, typeRole, selected, pendingFocusID, 0, rtl, commitSelect)
+								row := buildSidebarTreeItem(c, th, cs, st, tree, &g.Items[ii], gi, ii, itemH, itemRadius, typeRole, selected, pendingFocusID, 0, rtl, commitSelect)
+								rowIDs = append(rowIDs, g.Items[ii].ID)
+								rowEls = append(rowEls, row)
 							}
 							return
 						}
@@ -426,7 +664,9 @@ func buildSidebarTreeProjection(
 						stage.Children(func() {
 							groupCol := hdr.Group(func() {
 								for ii := range g.Items {
-									buildSidebarTreeItem(c, th, cs, st, tree, &g.Items[ii], gi, ii, itemH, itemRadius, typeRole, selected, pendingFocusID, 12, rtl, commitSelect)
+									row := buildSidebarTreeItem(c, th, cs, st, tree, &g.Items[ii], gi, ii, itemH, itemRadius, typeRole, selected, pendingFocusID, 12, rtl, commitSelect)
+									rowIDs = append(rowIDs, g.Items[ii].ID)
+									rowEls = append(rowEls, row)
 								}
 							})
 							if groupCol.Valid() {
@@ -450,6 +690,76 @@ func buildSidebarTreeProjection(
 			})
 		})
 	})
+
+	if !tree.Root.Valid() {
+		return
+	}
+	var selRow ui.Element
+	hasSel := false
+	for i, id := range rowIDs {
+		if id == *selected && rowEls[i].Valid() {
+			selRow = rowEls[i]
+			hasSel = true
+			break
+		}
+	}
+	fallback := ui.Rect{
+		X: 8,
+		Y: 8,
+		W: max(0, sidebarW-16),
+		H: itemH,
+	}
+	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjTree, tree.Root, selRow, hasSel, fallback, reduce)
+	if ind == nil {
+		return
+	}
+	selBg := cs.SecondaryContainer
+	if selBg.A == 0 {
+		selBg = cs.PrimaryContainer
+	}
+	pillColor := selBg.Alpha(indAlpha)
+	barColor := cs.Primary.Alpha(indAlpha)
+	indX, indY, indW, indH := ind.x, ind.y, ind.w, ind.h
+	srv := c.Services()
+	tree.Root.Draw(func(p *ui.Painter, r ui.Rect) {
+		if r.W <= 0 || r.H <= 0 {
+			return
+		}
+		if tree.Root.Valid() {
+			ind.paintedListX = r.X
+			ind.paintedListY = r.Y
+			ind.paintedListValid = true
+			if ind.needsInitialSnap || ind.pendingCarry || ind.needsMeasureSync {
+				srv.Invalidate()
+			}
+		}
+		if !indReady {
+			return
+		}
+		box := ui.Rect{
+			X: r.X + indX,
+			Y: r.Y + indY,
+			W: indW,
+			H: indH,
+		}
+		if box.W <= 0 || box.H <= 0 {
+			return
+		}
+		rad := min(itemRadius, box.H*0.5)
+		if pillColor.A > 0 {
+			p.FillRadii(box, [4]float32{rad, rad, rad, rad}, pillColor)
+		}
+		if barColor.A > 0 {
+			barW := float32(navRailAccentBarWidth)
+			barH := clampF32(box.H*0.5, 12, 20)
+			barY := box.Y + (box.H-barH)/2
+			barX := box.X + 2
+			if rtl {
+				barX = box.X + box.W - 2 - barW
+			}
+			p.Fill(ui.Rect{X: barX, Y: barY, W: barW, H: barH}, barColor, barW/2)
+		}
+	})
 }
 
 func buildSidebarTreeItem(
@@ -467,22 +777,20 @@ func buildSidebarTreeItem(
 	extraIndent float32,
 	rtl bool,
 	commitSelect func(string),
-) {
+) ui.Element {
 	key := sidebarItemKey(it, gi, ii)
 	c.Key(navSidebarItemKey{id: key})
 	item := tree.Item(nil)
+	if item.Row.Clicked() {
+		commitSelect(it.ID)
+	}
 	isSel := *selected == it.ID
 
-	selT := clampF32(animateWithTheme(item.Row, th, animChan0, boolFloat(isSel), motion.FastEffects), 0, 1)
+	selT := clampF32(animateEffect(c, item.Row, th, animChan0, boolFloat(isSel), motion.FastEffects), 0, 1)
 	selBg := cs.SecondaryContainer
 	selInk := cs.OnSecondaryContainer
 	if selBg.A == 0 {
-		selBg = cs.PrimaryContainer
 		selInk = cs.OnPrimaryContainer
-	}
-	bg := ui.Transparent
-	if selT > 0.005 && selBg.A > 0 {
-		bg = selBg.Alpha(selT)
 	}
 	ink := cs.OnSurface.MixOklab(selInk, selT)
 	iconInk := cs.OnSurfaceVariant.MixOklab(selInk, selT)
@@ -492,11 +800,12 @@ func buildSidebarTreeItem(
 		FocusRing(false).
 		FillWidth().
 		Height(itemH).
-		Padding(0, 10, 0, 10+extraIndent).
+		PaddingY(0).
+		PaddingStart(10 + extraIndent).
+		PaddingEnd(10).
 		Gap(10).
 		AlignItems(ui.Center).
 		Radius(itemRadius).
-		Background(bg).
 		TextColor(ink).
 		Label(it.Label).
 		AccessSelected(isSel)
@@ -516,22 +825,6 @@ func buildSidebarTreeItem(
 		menuFn := it.Menu
 		item.Row.ContextMenu(func(m *ui.Menu) {
 			menuFn(m)
-		})
-	}
-	if selT > 0.01 && cs.Primary.A > 0 {
-		barCol := cs.Primary.Alpha(selT)
-		item.Row.Draw(func(p *ui.Painter, r ui.Rect) {
-			if r.W <= 0 || r.H <= 0 {
-				return
-			}
-			barW := float32(navRailAccentBarWidth)
-			barH := clampF32(r.H*0.5, 12, 20)
-			barY := r.Y + (r.H-barH)/2
-			barX := r.X + 2
-			if rtl {
-				barX = r.X + r.W - 2 - barW
-			}
-			p.Fill(ui.Rect{X: barX, Y: barY, W: barW, H: barH}, barCol, barW/2)
 		})
 	}
 	item.Row.Children(func() {
@@ -556,9 +849,7 @@ func buildSidebarTreeItem(
 			})
 		}
 	})
-	if item.Row.Clicked() {
-		commitSelect(it.ID)
-	}
+	return item.Row
 }
 
 type sidebarFlatEntry struct {
@@ -591,6 +882,7 @@ func buildSidebarRailProjection(
 	th *Theme,
 	cs tokens.ColorScheme,
 	st *navSidebarState,
+	root ui.Element,
 	selected *string,
 	groups []NavGroup,
 	sidebarW, iconOnlyW float32,
@@ -614,13 +906,6 @@ func buildSidebarRailProjection(
 
 	var listCol ui.Element
 	itemEls := make([]ui.Element, len(entries))
-	selIdx := -1
-	for i, ent := range entries {
-		if ent.item.ID == *selected {
-			selIdx = i
-			break
-		}
-	}
 
 	ui.Column(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		ui.Scroll(c.Key(navSidebarScrollKey{})).Fill().Children(func() {
@@ -632,7 +917,6 @@ func buildSidebarRailProjection(
 			listCol.Children(func() {
 				for i, ent := range entries {
 					it := ent.item
-					isSel := *selected == it.ID
 					c.Key(navSidebarItemKey{id: ent.key})
 					el := ui.ButtonBase(c).
 						DimDisabled(false).
@@ -643,8 +927,12 @@ func buildSidebarRailProjection(
 						Justify(ui.Center).
 						Radius(itemH / 2).
 						Label(it.Label).
-						Role(ui.RoleTab).
-						AccessSelected(isSel)
+						Role(ui.RoleTab)
+					if el.Clicked() {
+						commitSelect(it.ID)
+					}
+					isSel := *selected == it.ID
+					el.AccessSelected(isSel)
 					el.Bind(st.handle(ent.key))
 					if it.ID != "" && pendingFocusID == it.ID {
 						el.Focus()
@@ -677,9 +965,6 @@ func buildSidebarRailProjection(
 							return box, [4]float32{radius, radius, radius, radius}
 						},
 					})
-					if el.Clicked() {
-						commitSelect(it.ID)
-					}
 					itemEls[i] = el
 				}
 			})
@@ -689,72 +974,48 @@ func buildSidebarRailProjection(
 	if !listCol.Valid() {
 		return
 	}
-	ind := localPtr(listCol, navRailIndStateKey{}, func() *navRailIndicatorState {
-		return &navRailIndicatorState{}
-	})
-	ind.paintedListValid = false
-	srv := c.Services()
-	if selIdx >= 0 {
-		selEl := itemEls[selIdx]
-		listBox := listCol.LayoutBounds()
-		itemBox := selEl.LayoutBounds()
-		targetY := 10 + float32(selIdx)*(itemH+itemGap)
-		targetH := itemH
-		if listBox.H > 0 && itemBox.H > 0 {
-			targetY = itemBox.Y - listBox.Y
-			targetH = itemBox.H
-		}
-		ind.builtRelY = targetY
-		ind.builtItemH = targetH
-		if !ind.set || !ind.hasSel {
-			ind.y = listCol.Jump(animChan0, targetY)
-			ind.h = listCol.Jump(animChan1, targetH)
-			if !ind.set {
-				ind.alpha = listCol.Jump(animChan2, 1)
-			} else {
-				ind.alpha = animateValue(listCol, animChan2, 1, th.Animation(motion.FastEffects), reduce)
-			}
-			ind.set = true
-			ind.hasSel = true
-		} else {
-			ind.y = animateValue(listCol, animChan0, targetY, th.Animation(motion.FastSpatial), reduce)
-			ind.h = animateValue(listCol, animChan1, targetH, th.Animation(motion.FastSpatial), reduce)
-			ind.alpha = animateValue(listCol, animChan2, 1, th.Animation(motion.FastEffects), reduce)
-		}
-		if selEl.Valid() {
-			selEl.Draw(func(_ *ui.Painter, tr ui.Rect) {
-				if !selEl.Valid() || !ind.paintedListValid || tr.W <= 0 || tr.H <= 0 {
-					return
-				}
-				if absF32((tr.Y-ind.paintedListY)-ind.builtRelY) > 0.5 || absF32(tr.H-ind.builtItemH) > 0.5 {
-					srv.Invalidate()
-				}
-			})
-		}
-	} else {
-		if !ind.set {
-			ind.alpha = listCol.Jump(animChan2, 0)
-			ind.set = true
-			ind.hasSel = false
-		} else {
-			ind.hasSel = false
-			ind.alpha = animateValue(listCol, animChan2, 0, th.Animation(motion.FastEffects), reduce)
+	selIdx := -1
+	for i, ent := range entries {
+		if ent.item.ID == *selected {
+			selIdx = i
+			break
 		}
 	}
-	indAlpha := clampF32(ind.alpha, 0, 1)
-	if !ind.set || indAlpha <= 0.001 || ind.h <= 0 {
+	var selEl ui.Element
+	hasSel := selIdx >= 0
+	fallbackY := float32(10)
+	if hasSel {
+		selEl = itemEls[selIdx]
+		fallbackY = 10 + float32(selIdx)*(itemH+itemGap)
+	}
+	fallback := ui.Rect{
+		X: padX,
+		Y: fallbackY,
+		W: max(0, sidebarW-2*padX),
+		H: itemH,
+	}
+	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjRail, listCol, selEl, hasSel, fallback, reduce)
+	if ind == nil {
 		return
 	}
 	pillColor := cs.SecondaryContainer.Alpha(indAlpha)
 	barColor := cs.Primary.Alpha(indAlpha)
 	indY, indH := ind.y, ind.h
+	srv := c.Services()
 	listCol.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
 			return
 		}
 		if listCol.Valid() {
+			ind.paintedListX = r.X
 			ind.paintedListY = r.Y
 			ind.paintedListValid = true
+			if ind.needsInitialSnap || ind.pendingCarry || ind.needsMeasureSync {
+				srv.Invalidate()
+			}
+		}
+		if !indReady {
+			return
 		}
 		cell := ui.Rect{
 			X: r.X + padX,

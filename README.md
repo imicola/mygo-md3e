@@ -162,7 +162,7 @@ Key conventions:
 ├── shell.go           # Desktop WindowTitleBar & WindowController
 ├── appshell.go        # AppShell (shared Grid shell layout core, SetZoom, Vibrancy fallback)
 ├── adaptive.go        # WindowSizeClass, AdaptiveScaffold, ListDetailPane, SupportingPane, BentoGrid/BentoSpan
-├── navsidebar.go      # NavigationSidebar (TreeBase expanded / IconOnly rail / Compact bottom bar)
+├── navsidebar.go      # NavigationSidebar (TreeBase expanded / IconOnly rail / Compact bottom bar + Header/Footer + shared sliding indicator)
 ├── actiontoolbar.go   # ActionToolbar (ui.Toolbar roving focus & overflow menu)
 ├── statusbar.go       # StatusBar (desktop bottom bar with discrete RoleStatus announcements)
 ├── routerview.go      # RouterView, HistoryButtons & Link (ui.Router bridge)
@@ -276,7 +276,7 @@ The root `md3e` package builds on `tokens`, `motion`, `shape`, and `internal/mdi
 | Cards & Divider | `ElevatedCard`, `FilledCard`, `OutlinedCard`, `Card`, `CardOptions` (`ContainerColor`, `ContentColor`, `PressedScale`, `Backdrop`), `Divider` |
 | Quick Toggle & Action Tiles | `SwitchCard`, `ActionTile` |
 | Expressive Segmented List & Virtualized Data | `List`, `ListItem`, `VirtualList`, `GridView`, `DataTable`, `OutlineTable`, `DataTableCellText`, `ApplyDataTableMenuActions` |
-| Navigation Bar / Rail / Sidebar / Drawer | `NavigationBar`, `NavigationRail` (`IconOnlyWidth`, `ShowToggle`, `Footer`), `NavigationSidebar` (`NavGroup`, `NavItem`), `NavigationDrawer` |
+| Navigation Bar / Rail / Sidebar / Drawer | `NavigationBar`, `NavigationRail` (`IconOnlyWidth`, `ShowToggle`, `Footer`), `NavigationSidebar` (`SidebarOptions` w/ sticky `Header`/`Footer` in Tree & Rail, `NavGroup`, `NavItem`), `NavigationDrawer` |
 | Hierarchical Tree, Breadcrumb & Pagination | `TreeView` (`TreeNode`, `TreeViewOptions`), `Breadcrumb` (`BreadcrumbItem`, `BreadcrumbOptions`), `Pagination` (`PaginationOptions`) |
 | Typed & OS File Drop Targets | `DropZone`, `FileDropZone`, `PaintDropInsertionLine` |
 | Page Transition & Routing | `PageTransition`, `AnimatedContent`, `RouterView`, `HistoryButtons`, `Link` |

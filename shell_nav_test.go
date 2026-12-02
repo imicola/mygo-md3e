@@ -713,3 +713,267 @@ func TestNavigationSidebarProjectionsTypeSelectInsertAndFocus(t *testing.T) {
 		t.Fatalf("RTL sidebar X = %.1f, expected on physical right (>= 750)", nav.Bounds.X)
 	}
 }
+
+func sidebarItemInfo(t *testing.T, tt *ui.Tester, name string, role ui.Role) ui.AccessInfo {
+	t.Helper()
+	info, ok := tt.AccessByRole(role, name)
+	if !ok {
+		t.Fatalf("%q (role=%v) not in the access tree", name, role)
+	}
+	return info
+}
+
+func TestNavigationSidebarHeaderTreeIndicatorAndProjectionCarry(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor, ThemeOptions{
+		Density: tokens.DensityDesktop,
+	})
+	cs := th.Colors
+	selected := "alerts"
+	expanded := true
+	groupOpen := true
+
+	groups := []NavGroup{
+		{
+			ID:    "core",
+			Label: "Core",
+			Items: []NavItem{
+				{ID: "home", Label: "Home", Icon: mdicon.Add.Draw},
+				{ID: "files", Label: "Files", Icon: mdicon.Edit.Draw},
+				{ID: "settings", Label: "Settings", Icon: mdicon.Search.Draw},
+			},
+		},
+		{
+			ID:    "extra",
+			Label: "Extra",
+			Open:  &groupOpen,
+			Items: []NavItem{
+				{ID: "logs", Label: "Logs", Icon: mdicon.Refresh.Draw},
+				{ID: "alerts", Label: "Alerts", Icon: mdicon.ErrorOutline.Draw},
+			},
+		},
+	}
+
+	tt := navigationCanvas(th, 720, 420, func(c *ui.Context) {
+		ui.Row(c).FillHeight().Children(func() {
+			NavigationSidebar(c.Key("sb"), &selected, groups, SidebarOptions{
+				Label:         "Sidebar",
+				Expanded:      &expanded,
+				IconOnlyWidth: 56,
+				Header: func() {
+					ui.Row(c).FillWidth().Height(40).AlignItems(ui.Center).Children(func() {
+						Text(c, "WorkspaceHeader", tokens.TitleSmall, true)
+					})
+				},
+				Footer: func() {
+					Text(c, "FooterSlot", tokens.LabelSmall)
+				},
+			})
+		})
+	})
+
+	// 1. Frame 0 lands immediately on bottom group item "alerts" below sticky Header and above Footer.
+	if tt.FramePending() {
+		t.Fatal("initial NavigationSidebar Tree mount left pending animation frames")
+	}
+	hdrR, okHdr := tt.Find("WorkspaceHeader")
+	footR, okFoot := tt.Find("FooterSlot")
+	homeInfo := sidebarItemInfo(t, tt, "Home", ui.RoleTreeItem)
+	alertsInfo := sidebarItemInfo(t, tt, "Alerts", ui.RoleTreeItem)
+	nav, _ := tt.AccessByRole(ui.RoleNavigation, "Sidebar")
+	if !okHdr || !okFoot {
+		t.Fatalf("expected Header and Footer slots, got okHdr=%v okFoot=%v", okHdr, okFoot)
+	}
+	if !(hdrR.Y+hdrR.H <= homeInfo.Bounds.Y && alertsInfo.Bounds.Y+alertsInfo.Bounds.H <= footR.Y) {
+		t.Fatalf("expected Header above items and Footer below items: hdr=%+v home=%+v alerts=%+v foot=%+v",
+			hdrR, homeInfo.Bounds, alertsInfo.Bounds, footR)
+	}
+
+	probeX0 := int(alertsInfo.Bounds.X + 20)
+	probeX1 := int(alertsInfo.Bounds.X + 40)
+	_, _, a0Cnt := verticalColorSpan(tt.Image(), probeX0, probeX1, int(alertsInfo.Bounds.Y), int(alertsInfo.Bounds.Y+alertsInfo.Bounds.H), cs.SecondaryContainer, 14)
+	if a0Cnt == 0 {
+		t.Fatal("initial Tree pill did not paint on selected Alerts row")
+	}
+	if _, _, barCnt := verticalColorSpan(tt.Image(), int(alertsInfo.Bounds.X+1), int(alertsInfo.Bounds.X+7), int(alertsInfo.Bounds.Y), int(alertsInfo.Bounds.Y+alertsInfo.Bounds.H), cs.Primary, 16); barCnt == 0 {
+		t.Fatal("initial Tree leading Primary accent bar did not paint on Alerts row")
+	}
+
+	// 2. Switching destination in Tree ("alerts" -> "home") slides shared pill smoothly across groups.
+	homeCenterY := homeInfo.Bounds.Y + homeInfo.Bounds.H*0.5
+	alertsCenterY := alertsInfo.Bounds.Y + alertsInfo.Bounds.H*0.5
+	if err := tt.Click("Home"); err != nil {
+		t.Fatalf("click Home in Tree: %v", err)
+	}
+	if !tt.FramePending() {
+		t.Fatal("switching Tree destination did not schedule sliding animation frames")
+	}
+	tt.Advance(48 * time.Millisecond)
+	midMin, midMax, midCnt := verticalColorSpan(tt.Image(), probeX0, probeX1, 0, 420, cs.SecondaryContainer, 14)
+	if midCnt == 0 {
+		t.Fatal("Tree sliding indicator disappeared mid-flight")
+	}
+	midCenterY := float32(midMin+midMax) * 0.5
+	if !(midCenterY > homeCenterY+10 && midCenterY < alertsCenterY-10) {
+		t.Fatalf("Tree mid-flight indicator center Y = %.1f, want strictly between Home %.1f and Alerts %.1f",
+			midCenterY, homeCenterY, alertsCenterY)
+	}
+	tt.Advance(time.Second)
+	if tt.FramePending() {
+		t.Fatal("Tree sliding indicator kept requesting frames after settle")
+	}
+	if _, _, leftover := verticalColorSpan(tt.Image(), probeX0, probeX1, int(alertsInfo.Bounds.Y), int(alertsInfo.Bounds.Y+alertsInfo.Bounds.H), cs.SecondaryContainer, 14); leftover != 0 {
+		t.Fatal("settled Tree pill left SecondaryContainer pixels behind on Alerts row")
+	}
+
+	// 3. Sticky Header and Footer stay pinned when the destination tree scrolls in a short height.
+	tt.SetSize(720, 260)
+	tt.Frame()
+	hdrBefore, _ := tt.Find("WorkspaceHeader")
+	footBefore, _ := tt.Find("FooterSlot")
+	tt.Scroll(nav.Bounds.X+nav.Bounds.W*0.5, hdrBefore.Y+hdrBefore.H+40, 0, 120)
+	hdrAfter, _ := tt.Find("WorkspaceHeader")
+	footAfter, _ := tt.Find("FooterSlot")
+	if absF32(hdrBefore.Y-hdrAfter.Y) > 0.5 || absF32(footBefore.Y-footAfter.Y) > 0.5 {
+		t.Fatalf("Header/Footer moved during Tree scroll: hdr %.1f->%.1f foot %.1f->%.1f",
+			hdrBefore.Y, hdrAfter.Y, footBefore.Y, footAfter.Y)
+	}
+	tt.SetSize(720, 420)
+	tt.Frame()
+
+	// 4. Collapsing active group fades indicator cleanly and expanding restores it.
+	if err := tt.Click("Alerts"); err != nil {
+		t.Fatalf("click Alerts: %v", err)
+	}
+	tt.Advance(time.Second)
+
+	groupOpen = false
+	tt.Frame()
+	tt.Advance(time.Second)
+	if tt.FramePending() {
+		t.Fatal("Tree indicator fade on collapsed active group did not settle")
+	}
+	if _, _, cnt := verticalColorSpan(tt.Image(), probeX0, probeX1, int(hdrR.Y+hdrR.H), int(footR.Y), cs.SecondaryContainer, 14); cnt != 0 {
+		t.Fatal("Tree indicator lingered visible after collapsing active group")
+	}
+	groupOpen = true
+	tt.Frame()
+	tt.Advance(time.Second)
+	if tt.FramePending() {
+		t.Fatal("re-expanding active group indicator did not settle")
+	}
+
+	// 5. Tree -> Rail projection switch carries active Y coordinate cleanly instead of snapping from 0.
+	if err := tt.Click("Home"); err != nil {
+		t.Fatalf("click Home before projection switch: %v", err)
+	}
+	tt.Advance(time.Second)
+	homeTreeInfo := sidebarItemInfo(t, tt, "Home", ui.RoleTreeItem)
+	treeHomeY := homeTreeInfo.Bounds.Y + homeTreeInfo.Bounds.H*0.5
+
+	expanded = false
+	tt.Frame()
+	if !tt.HasText("WorkspaceHeader") {
+		t.Fatal("expected Header slot to remain visible in Rail projection")
+	}
+	homeRailInfo := sidebarItemInfo(t, tt, "Home", ui.RoleTab)
+	railHomeY := homeRailInfo.Bounds.Y + homeRailInfo.Bounds.H*0.5
+	if treeHomeY-railHomeY < 16 {
+		t.Fatalf("expected Tree Home Y (%.1f) below Rail Home Y (%.1f) due to Core group header", treeHomeY, railHomeY)
+	}
+	railProbeX0 := int(homeRailInfo.Bounds.X + 12)
+	railProbeX1 := int(homeRailInfo.Bounds.X + 36)
+	tt.Advance(16 * time.Millisecond)
+	rMin, rMax, rCnt := verticalColorSpan(tt.Image(), railProbeX0, railProbeX1, 0, 420, cs.SecondaryContainer, 14)
+	if rCnt == 0 {
+		t.Fatal("Rail pill missing mid-transition after Tree -> Rail carry")
+	}
+	rMidY := float32(rMin+rMax) * 0.5
+	if !(rMidY > railHomeY+2 && rMidY <= treeHomeY+2) {
+		t.Fatalf("Tree -> Rail indicator Y = %.1f, expected carried glide strictly between Rail target %.1f and Tree origin %.1f",
+			rMidY, railHomeY, treeHomeY)
+	}
+	tt.Advance(time.Second)
+	if tt.FramePending() {
+		t.Fatal("Tree -> Rail projection switch kept requesting frames after settle")
+	}
+	if _, _, cnt := verticalColorSpan(tt.Image(), railProbeX0, railProbeX1, int(homeRailInfo.Bounds.Y), int(homeRailInfo.Bounds.Y+homeRailInfo.Bounds.H), cs.SecondaryContainer, 14); cnt == 0 {
+		t.Fatal("settled Rail pill missed Home bounds after Tree -> Rail switch")
+	}
+
+	// And Rail -> Tree projection switch glides back from railHomeY -> treeHomeY.
+	expanded = true
+	tt.Frame()
+	tt.Advance(16 * time.Millisecond)
+	bMin, bMax, bCnt := verticalColorSpan(tt.Image(), probeX0, probeX1, 0, 420, cs.SecondaryContainer, 14)
+	if bCnt == 0 {
+		t.Fatal("Tree pill missing mid-transition after Rail -> Tree carry")
+	}
+	bMidY := float32(bMin+bMax) * 0.5
+	if !(bMidY >= railHomeY-2 && bMidY < treeHomeY-2) {
+		t.Fatalf("Rail -> Tree indicator Y = %.1f, expected carried glide between %.1f and %.1f",
+			bMidY, railHomeY, treeHomeY)
+	}
+	tt.Advance(time.Second)
+	if tt.FramePending() {
+		t.Fatal("Rail -> Tree projection switch kept requesting frames after settle")
+	}
+
+	// 6. RTL Tree mirrors accent bar to physical right edge.
+	tt.SetDirection(ui.RightToLeft)
+	tt.Frame()
+	homeRTL := sidebarItemInfo(t, tt, "Home", ui.RoleTreeItem)
+	if _, _, barCnt := verticalColorSpan(tt.Image(), int(homeRTL.Bounds.X+homeRTL.Bounds.W-7), int(homeRTL.Bounds.X+homeRTL.Bounds.W-1), int(homeRTL.Bounds.Y), int(homeRTL.Bounds.Y+homeRTL.Bounds.H), cs.Primary, 16); barCnt == 0 {
+		t.Fatalf("RTL Tree did not mirror Primary accent bar to right edge of %+v", homeRTL.Bounds)
+	}
+	tt.SetDirection(ui.LeftToRight)
+	tt.Frame()
+
+	// 7. Compact bottom bar projection inside AppShell omits desktop Header and Footer slots,
+	// and ReduceMotion converges Tree <-> Rail and selection changes in zero pending frames.
+	redSel := "home"
+	redExpanded := true
+	compactTT := ui.NewTester(func(c *ui.Context) {
+		redTh := ThemeFromSeed(DefaultSeedColor, ThemeOptions{
+			Density:      tokens.DensityDesktop,
+			ReduceMotion: true,
+		})
+		ThemeScope(c, redTh, func() {
+			AppShell(c.Key("compact-shell"), func() {
+				ui.Box(c).Fill()
+			}, AppShellOptions{
+				Navigation: func() {
+					NavigationSidebar(c.Key("compact-sb"), &redSel, groups, SidebarOptions{
+						Label:    "CompactNav",
+						Expanded: &redExpanded,
+						Header: func() {
+							Text(c, "HiddenCompactHeader", tokens.TitleSmall)
+						},
+						Footer: func() {
+							Text(c, "HiddenCompactFooter", tokens.LabelSmall)
+						},
+					})
+				},
+			})
+		}).Fill()
+	}, 480, 420)
+	compactTT.Frame()
+	if compactTT.HasText("HiddenCompactHeader") || compactTT.HasText("HiddenCompactFooter") {
+		t.Fatalf("expected Compact bottom bar projection to omit desktop Header/Footer, texts=%q", compactTT.Texts())
+	}
+
+	compactTT.SetSize(960, 420)
+	compactTT.Frame()
+	if compactTT.FramePending() {
+		t.Fatal("ReduceMotion Tree mount left pending frames")
+	}
+	redSel = "alerts"
+	compactTT.Frame()
+	if compactTT.FramePending() {
+		t.Fatal("ReduceMotion Tree destination switch left pending frames")
+	}
+	redExpanded = false
+	compactTT.Frame()
+	if compactTT.FramePending() {
+		t.Fatal("ReduceMotion Tree -> Rail projection switch left pending frames")
+	}
+}
