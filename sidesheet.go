@@ -72,6 +72,8 @@ type (
 	sideSheetWidthKey      struct{}
 	sideSheetStateKey      struct{}
 	sideSheetSplitKey      struct{}
+	sideSheetAnimRowKey    struct{}
+	sideSheetAnimClipKey   struct{}
 	sideSheetMainSlotKey   struct{}
 	sideSheetPanelSlotKey  struct{}
 	sideSheetHeaderSlotKey struct{}
@@ -82,15 +84,21 @@ type (
 
 type sideSheetState struct {
 	pres           presence
+	stdPres        presence
+	stdInitialized bool
 	openEpoch      uint64
 	wasOpen        bool
 	wasStandard    bool
+	wasStdVisible  bool
+	wasUseSplit    bool
 	wasModal       bool
 	wasMainFocus   bool
 	wasDetailFocus bool
 	mainOpener     weak.Pointer[ui.Handle]
+	detailOpener   weak.Pointer[ui.Handle]
 	lastOpener     weak.Pointer[ui.Handle]
 	firstRect      ui.Rect
+	detailScroll   ui.ScrollState
 }
 
 // SideSheet builds a Material Design 3 Expressive adaptive side sheet around
@@ -98,10 +106,14 @@ type sideSheetState struct {
 //
 // In SideSheetStandard, when the container has at least
 // ContentMin + 4 + MinWidth DIP (or 600 DIP when no limits are specified), it
-// docks detail at the trailing edge via ui.Split with SplitSecond, SplitGap(4),
-// SplitReset(320), SplitLimits, SurfaceContainer fill, E0 elevation, and an
-// MD3E resize handle (RTL mirrored). When closed, ui.Split is not mounted so
-// no hidden handle or splitter intercepts pointer cursors or Tab navigation.
+// animates its push width smoothly between 0 and *Width using DefaultSpatial
+// on open and 160ms Curve I monotonic exit on close (keeping content width fixed
+// inside a clipping container to prevent per-frame text reflow). Once settled
+// open, it docks detail at the trailing edge via ui.Split with SplitSecond,
+// SplitGap(4), SplitReset(320), SplitLimits, SurfaceContainer fill, E0 elevation,
+// and an MD3E resize handle (RTL mirrored). When settled closed, ui.Split is not
+// mounted so no hidden handle or splitter intercepts pointer cursors or Tab
+// navigation.
 //
 // When space is narrower than the threshold (or Mode is SideSheetModal), it
 // presents detail as an L3 modal sheet over a dimming scrim with
@@ -214,6 +226,29 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 		}
 	}
 
+	// Manage Standard push-mode presence lifecycle (DefaultSpatial open, 160ms
+	// Curve I monotonic close, interruptible mid-flight, instant ReduceMotion).
+	// Initial mount with standardOpen already true snaps straight to open without
+	// flying in from zero. When switching to Modal while open, snap Standard off
+	// immediately so no inline sheet lingers beside the modal overlay.
+	snapStdInitial := !st.stdInitialized && standardOpen
+	st.stdInitialized = true
+	snapStdForModal := modalOpen
+	snapStdFromModal := st.wasModal && standardOpen
+	stdReduce := reduce || snapStdInitial || snapStdForModal || snapStdFromModal
+	effectiveStdOpen := standardOpen && !modalOpen
+	st.stdPres.opener = weak.Pointer[ui.Handle]{}
+	stdPf := st.stdPres.step(
+		c, root, animChan2, animChan3,
+		effectiveStdOpen, stdReduce,
+		th.Animation(motion.DefaultSpatial),
+		th.Animation(motion.DefaultEffects),
+	)
+	stdPf.show = sanitizeNonNegF32(stdPf.show)
+	if !stdPf.visible && !modalOpen {
+		st.detailScroll = ui.ScrollState{}
+	}
+
 	var mainWrap ui.Element
 	var detailPane ui.Element
 
@@ -232,13 +267,12 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 	hcW, hcCol := highContrastBorder(th)
 	handleCol := paneHandleColor(th)
 
-	buildStandardDetail := func() {
+	buildStandardDetail := func(fixedW float32, exiting bool) {
 		bg := cs.SurfaceContainer
 		if bg.A == 0 {
 			bg = SurfaceColorForElevation(th, tokens.Level1)
 		}
 		detailPane = ui.Column(c.Key(sideSheetPanelSlotKey{})).
-			Fill().
 			MinWidth(0).
 			MinHeight(0).
 			Clip().
@@ -246,6 +280,14 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 			TextColor(cs.OnSurface).
 			Role(ui.RoleRegion).
 			Label(label)
+		if fixedW > 0 {
+			detailPane.Width(fixedW).FillHeight().Shrink(0)
+		} else {
+			detailPane.Fill()
+		}
+		if exiting {
+			detailPane.IgnoreInput(true).AccessHidden(true)
+		}
 		if hcW > 0 && hcCol.A > 0 {
 			if rtl {
 				detailPane.Border(hcW, hcCol).BorderWidth(0, hcW, 0, 0)
@@ -253,24 +295,30 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 				detailPane.Border(hcW, hcCol).BorderWidth(0, 0, 0, hcW)
 			}
 		}
-		detailPane.Children(func() {
-			buildSideSheetContent(c, o, detail)
+		withOverlayOwner(c, &st.stdPres.children, exiting, func() {
+			detailPane.Children(func() {
+				buildSideSheetContent(c, o, detail, &st.detailScroll)
+			})
 		})
-		if open != nil && *open && detailPane.FocusWithin() && detailPane.Shortcut(0, ui.KeyEscape) {
+		if !exiting && open != nil && *open && detailPane.FocusWithin() && detailPane.Shortcut(0, ui.KeyEscape) {
 			*open = false
 		}
 	}
 
+	useSplit := standardOpen && st.stdPres.phase == presenceOpen
 	root.Children(func() {
-		if standardOpen {
-			firstPane := func() {
-				ui.Box(c).Fill().MinWidth(0).MinHeight(0).
-					DrawOver(func(_ *ui.Painter, r ui.Rect) {
-						st.firstRect = r
-					}).
-					Children(buildMain)
-			}
-			sp := ui.Split(c.Key(sideSheetSplitKey{}), widthPtr, firstPane, buildStandardDetail).
+		firstPane := func() {
+			ui.Box(c).Fill().MinWidth(0).MinHeight(0).
+				DrawOver(func(_ *ui.Painter, r ui.Rect) {
+					st.firstRect = r
+				}).
+				Children(buildMain)
+		}
+		switch {
+		case useSplit:
+			sp := ui.Split(c.Key(sideSheetSplitKey{}), widthPtr, firstPane, func() {
+				buildStandardDetail(0, false)
+			}).
 				Fill().
 				SplitSecond().
 				SplitGap(sideSheetSeamGap).
@@ -285,22 +333,102 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 			sp.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				drawSplitDragHandle(p, sp, r, st.firstRect, sideSheetSeamGap, rtl, th, handleCol, hoverSt, dragSt)
 			})
-		} else {
+		case stdPf.visible:
+			stdExiting := stdPf.exiting
+			showRaw := max(float32(0), stdPf.show)
+			showClamped := clampF32(showRaw, 0, 1)
+			gapW := sideSheetSeamGap * showClamped
+			targetW := resolveSideSheetTargetWidth(*widthPtr, availW, contentMin, minW, maxW)
+			animW := targetW * showRaw
+			if isPositiveFiniteF32(availW) {
+				firstMin := max(contentMin, float32(40))
+				if maxAnim := availW - gapW - firstMin; maxAnim >= 0 {
+					animW = min(animW, maxAnim)
+				}
+			}
+			if !isFiniteF32(animW) || animW < 0 {
+				animW = 0
+			}
+			paneW := max(targetW, animW)
+
+			animRow := ui.Row(c.Key(sideSheetAnimRowKey{})).
+				Fill().
+				MinWidth(0).
+				MinHeight(0).
+				AlignItems(ui.Stretch)
+			animRow.Children(func() {
+				ui.Box(c).Grow(1).Shrink(1).FillHeight().MinWidth(0).MinHeight(0).Clip().Children(firstPane)
+				if gapW > 0 {
+					ui.Box(c).Width(gapW).FillHeight().Shrink(0)
+				}
+				clipBox := ui.Column(c.Key(sideSheetAnimClipKey{})).
+					Width(animW).
+					FillHeight().
+					MinWidth(0).
+					MinHeight(0).
+					AlignItems(ui.Start).
+					Clip().
+					Shrink(0)
+				if stdExiting {
+					clipBox.IgnoreInput(true).AccessHidden(true)
+				}
+				clipBox.Children(func() {
+					buildStandardDetail(paneW, stdExiting)
+				})
+			})
+			if showClamped > 0.01 && gapW > 0.5 && handleCol.A > 0 {
+				handleAlpha := showClamped
+				animRow.DrawOver(func(p *ui.Painter, r ui.Rect) {
+					if !isPositiveFiniteF32(r.W) || !isPositiveFiniteF32(r.H) {
+						return
+					}
+					seamX := r.X + r.W - animW - gapW*0.5
+					if rtl {
+						seamX = r.X + animW + gapW*0.5
+					}
+					if seamX <= r.X+2 || seamX >= r.X+r.W-2 {
+						return
+					}
+					baseH := min(float32(36), max(float32(12), r.H*0.25))
+					handleH := min(r.H-8, baseH)
+					handleW := min(float32(4), max(float32(1.5), gapW))
+					p.Fill(ui.Rect{
+						X: seamX - handleW*0.5,
+						Y: r.Y + (r.H-handleH)*0.5,
+						W: handleW,
+						H: handleH,
+					}, handleCol.Alpha(handleAlpha), handleW*0.5)
+				})
+			}
+		default:
 			buildMain()
 		}
 	})
 
-	// Update main focus tracker after mainWrap builds so active handles are fresh.
+	// Update focus trackers after mainWrap / detailPane build so active handles are fresh.
 	mainHasFocus := mainWrap.Valid() && mainWrap.FocusWithin()
 	if mainHasFocus {
 		if h := focusedTriggerHandle(c); h != nil {
 			st.mainOpener = weak.Make(h)
 		}
 	}
+	detailHasFocus := standardOpen && detailPane.Valid() && detailPane.FocusWithin()
+	if detailHasFocus {
+		if h := focusedTriggerHandle(c); h != nil {
+			st.detailOpener = weak.Make(h)
+		}
+	}
 
-	// Preserve keyboard focus inside main across Standard <-> Modal/Closed parent-chain switches.
-	if st.wasStandard != standardOpen && st.wasMainFocus && !modalOpen {
+	// Preserve keyboard focus across Standard animRow <-> ui.Split <-> Closed/Modal parent-chain switches.
+	mainParentSwitched := st.wasStdVisible != stdPf.visible || st.wasUseSplit != useSplit
+	if mainParentSwitched && st.wasMainFocus && !modalOpen {
 		restoreHandlePreserving(c, st.mainOpener)
+		mainHasFocus = mainWrap.Valid() && mainWrap.FocusWithin()
+	}
+	detailParentSwitched := standardOpen && st.wasStandard && st.wasUseSplit != useSplit
+	if detailParentSwitched && st.wasDetailFocus && !mainHasFocus {
+		restoreHandlePreserving(c, st.detailOpener)
+		detailHasFocus = detailPane.Valid() && detailPane.FocusWithin()
 	}
 
 	// Closing Standard detail while focus lived inside detail (or was cleared by
@@ -312,6 +440,7 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 				restoreHandlePreserving(c, st.mainOpener)
 			}
 			st.lastOpener = weak.Pointer[ui.Handle]{}
+			st.detailOpener = weak.Pointer[ui.Handle]{}
 		}
 	}
 
@@ -412,7 +541,7 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 
 				withOverlayOwner(c, &st.pres.children, exiting, func() {
 					panel.Children(func() {
-						buildSideSheetContent(c, o, detail)
+						buildSideSheetContent(c, o, detail, &st.detailScroll)
 					})
 				})
 
@@ -426,14 +555,36 @@ func SideSheet(c *ui.Context, open *bool, main, detail func(), opts ...SideSheet
 
 	st.wasOpen = isOpen
 	st.wasStandard = standardOpen
+	st.wasStdVisible = stdPf.visible
+	st.wasUseSplit = useSplit
 	st.wasModal = modalOpen
 	st.wasMainFocus = mainHasFocus
-	st.wasDetailFocus = standardOpen && detailPane.Valid() && detailPane.FocusWithin()
+	st.wasDetailFocus = detailHasFocus
 
 	return root
 }
 
-func buildSideSheetContent(c *ui.Context, o SideSheetOptions, detail func()) {
+func resolveSideSheetTargetWidth(req, availW, contentMin, minW, maxW float32) float32 {
+	const minPane float32 = 40
+	firstMin := max(contentMin, minPane)
+	secondMin := max(minW, minPane)
+	w := req
+	if !isPositiveFiniteF32(w) {
+		w = sideSheetDefaultWidth
+	}
+	if maxW > 0 {
+		w = min(w, max(maxW, secondMin))
+	}
+	if isPositiveFiniteF32(availW) {
+		room := availW - sideSheetSeamGap
+		if room > 0 {
+			w = min(w, room-firstMin)
+		}
+	}
+	return max(w, secondMin)
+}
+
+func buildSideSheetContent(c *ui.Context, o SideSheetOptions, detail func(), scrollState *ui.ScrollState) {
 	if o.Header != nil {
 		ui.Column(c.Key(sideSheetHeaderSlotKey{})).
 			FillWidth().
@@ -460,6 +611,9 @@ func buildSideSheetContent(c *ui.Context, o SideSheetOptions, detail func()) {
 			MinWidth(0).
 			MinHeight(0).
 			Scrollbars(false)
+		if scrollState != nil {
+			scroll.TrackScroll(scrollState)
+		}
 		scroll.Children(func() {
 			inner := ui.Column(c).FillWidth().MinWidth(0)
 			if !o.DisablePadding {

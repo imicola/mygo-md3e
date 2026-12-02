@@ -571,3 +571,226 @@ func TestSideSheetStickyHeaderFooterAndControllableScroll(t *testing.T) {
 		})
 	}
 }
+
+func TestSideSheetStandardPushSpringAnimationInterruptDragAndReduceMotion(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	open := false
+	sheetW := float32(300)
+	selectedRow := 0
+	var listState ui.ListState
+	var listFocused bool
+	var mainR, detailInnerR, paraR ui.Rect
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, th, func() {
+			SideSheet(c.Key("anim-ss"), &open, func() {
+				ui.Column(c).Fill().Padding(16).Gap(8).
+					DrawOver(func(_ *ui.Painter, r ui.Rect) { mainR = r }).
+					Children(func() {
+						vl := VirtualList(c.Key("vl"), 5, func(r ui.ListRow) {
+							Text(r.Context, "Item "+string(rune('A'+r.Index)), tokens.BodyMedium)
+						}, VirtualListOptions{
+							State:    &listState,
+							Selected: &selectedRow,
+							Label:    "Items",
+							RowLabel: func(row int) string { return "Item " + string(rune('A'+row)) },
+							OnSubmit: func(row int) {
+								selectedRow = row
+								open = true
+							},
+						}).FillWidth().Height(220)
+						listFocused = listState.Handle.Focused(c) || vl.Focused()
+					})
+			}, func() {
+				ui.Column(c).FillWidth().Gap(8).
+					DrawOver(func(_ *ui.Painter, r ui.Rect) { detailInnerR = r }).
+					Children(func() {
+						Text(c, "Standard Push Sheet", tokens.TitleSmall, true)
+						Text(c, "This descriptive paragraph wraps cleanly at a stable width during push open and close transitions without jumping lines.", tokens.BodySmall).
+							DrawOver(func(_ *ui.Painter, r ui.Rect) { paraR = r })
+						if Button(c.Key("close-ss"), "Close").Clicked() {
+							open = false
+						}
+					})
+			}, SideSheetOptions{
+				Mode:       SideSheetStandard,
+				Label:      "Animated Inspector",
+				Width:      &sheetW,
+				ContentMin: 400,
+				MinWidth:   220,
+				MaxWidth:   440,
+			})
+		}).Fill()
+	}, 960, 400)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("initial closed Standard SideSheet left pending frames")
+	}
+	if absF32(mainR.W-960) > 1 {
+		t.Fatalf("closed main width = %.1f, want 960", mainR.W)
+	}
+
+	// 1. Focus VirtualList row Item A and press Enter (captures persistent listState.Handle) -> smooth DefaultSpatial push from 0 -> 300.
+	if err := tt.Click("Item A"); err != nil {
+		t.Fatalf("click Item A: %v", err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if !open || !tt.FramePending() {
+		t.Fatalf("opening Standard SideSheet did not start spring animation: open=%v pending=%v", open, tt.FramePending())
+	}
+
+	tt.Advance(40 * time.Millisecond)
+	w40 := mainR.W
+	paraH40 := paraR.H
+	detailW40 := detailInnerR.W
+
+	tt.Advance(40 * time.Millisecond)
+	w80 := mainR.W
+	paraH80 := paraR.H
+	detailW80 := detailInnerR.W
+
+	if !(w40 < 955 && w80 < w40 && w80 > 656) {
+		t.Fatalf("Standard SideSheet push width did not animate smoothly: w40=%.1f w80=%.1f", w40, w80)
+	}
+	if detailW40 < 267 || detailW80 < 267 || absF32(paraH40-paraH80) > 0.5 || paraH40 <= 0 {
+		t.Fatalf("Standard SideSheet detail reflowed during open animation: w40=%.1f w80=%.1f paraH40=%.1f paraH80=%.1f",
+			detailW40, detailW80, paraH40, paraH80)
+	}
+
+	// Settle open -> seamless handoff to ui.Split with drag handle.
+	tt.Advance(650 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatal("Standard SideSheet open animation did not settle")
+	}
+	if absF32(mainR.W-(960-sideSheetSeamGap-300)) > 1.5 {
+		t.Fatalf("settled main width = %.1f, want %.1f", mainR.W, 960-sideSheetSeamGap-300)
+	}
+	if absF32(paraR.H-paraH40) > 0.5 {
+		t.Fatalf("settled paragraph height changed from animating %.1f to settled %.1f", paraH40, paraR.H)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleSplitter, "Divider"); !ok {
+		t.Fatal("settled Standard SideSheet did not mount RoleSplitter drag handle")
+	}
+
+	// 2. Drag seam leftward to widen sheet from 300 -> ~380.
+	seamX := mainR.X + mainR.W + sideSheetSeamGap*0.5
+	tt.Press(seamX, 200)
+	tt.Move(seamX-80, 200)
+	tt.Release(seamX-80, 200)
+	tt.Frame()
+	if sheetW < 370 || sheetW > 390 {
+		t.Fatalf("dragging settled Standard SideSheet did not widen sheetW to ~380: got %.1f", sheetW)
+	}
+	draggedW := sheetW
+
+	// 3. Focus Close button inside detail and click it -> immediate A11y exit + focus return + monotonic close.
+	tt.Click("Close")
+	if open {
+		t.Fatal("clicking Close did not set open=false")
+	}
+	if _, stillRegion := tt.AccessByRole(ui.RoleRegion, "Animated Inspector"); stillRegion {
+		t.Fatal("closing Standard SideSheet stayed in A11y tree on logical close")
+	}
+	if _, stillSplit := tt.AccessByRole(ui.RoleSplitter, "Divider"); stillSplit {
+		t.Fatal("closing Standard SideSheet kept RoleSplitter in A11y tree on logical close")
+	}
+	if !listFocused && !tt.Focused("Items") {
+		t.Fatal("closing Standard SideSheet did not return focus immediately to VirtualList")
+	}
+	if !tt.FramePending() {
+		t.Fatal("closing Standard SideSheet did not start exit animation")
+	}
+
+	tt.Advance(60 * time.Millisecond)
+	closeMidW := mainR.W
+	if !(closeMidW > 960-sideSheetSeamGap-draggedW+10 && closeMidW < 955) {
+		t.Fatalf("Standard SideSheet exit mid main width = %.1f, expected between %.1f and 955",
+			closeMidW, 960-sideSheetSeamGap-draggedW)
+	}
+	if absF32(paraR.H-paraH40) > 0.5 {
+		t.Fatalf("Standard SideSheet detail reflowed during close animation: paraH=%.1f want %.1f", paraR.H, paraH40)
+	}
+
+	tt.Advance(200 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatal("Standard SideSheet exit did not settle after 260ms")
+	}
+	if absF32(mainR.W-960) > 1 {
+		t.Fatalf("settled closed main width = %.1f, want 960", mainR.W)
+	}
+	if absF32(sheetW-draggedW) > 0.5 {
+		t.Fatalf("closing Standard SideSheet overwrote dragged sheetW: got %.1f want %.1f", sheetW, draggedW)
+	}
+
+	// 4. Interruptibility: mid-enter -> close, and mid-exit -> reopen smoothly without snapping.
+	open = true
+	tt.Frame()
+	tt.Advance(67 * time.Millisecond)
+	midEnterMainW := mainR.W
+	if midEnterMainW <= 960-draggedW+40 || midEnterMainW >= 950 {
+		t.Fatalf("mid-enter mainW = %.1f, expected intermediate push width", midEnterMainW)
+	}
+	open = false
+	tt.Frame()
+	retargetMainW := mainR.W
+	if absF32(retargetMainW-midEnterMainW) > 5 || retargetMainW > 955 {
+		t.Fatalf("interrupting enter jumped abruptly: before=%.1f after=%.1f", midEnterMainW, retargetMainW)
+	}
+	tt.Advance(40 * time.Millisecond)
+	midExitMainW := mainR.W
+	if midExitMainW <= retargetMainW {
+		t.Fatalf("interrupted exit did not move back toward closed: retarget=%.1f midExit=%.1f", retargetMainW, midExitMainW)
+	}
+	// Reopen mid-exit: should pick up from current midExitMainW instead of snapping back to 960.
+	open = true
+	tt.Frame()
+	if mainR.W > 955 {
+		t.Fatalf("reopening mid-exit snapped mainW back to 960 (got %.1f)", mainR.W)
+	}
+	tt.Advance(700 * time.Millisecond)
+	if tt.FramePending() {
+		t.Fatal("interrupted reopen did not settle")
+	}
+	if absF32(mainR.W-(960-sideSheetSeamGap-draggedW)) > 1.5 {
+		t.Fatalf("reopened settled mainW = %.1f, want %.1f", mainR.W, 960-sideSheetSeamGap-draggedW)
+	}
+
+	// 5. RTL push animation mirrors to physical left edge.
+	open = false
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.SetDirection(ui.RightToLeft)
+	tt.Frame()
+	open = true
+	tt.Frame()
+	tt.Advance(70 * time.Millisecond)
+	if mainR.X <= 40 {
+		t.Fatalf("RTL Standard SideSheet enter did not push main rightward from left edge: mainR=%+v", mainR)
+	}
+	tt.Advance(700 * time.Millisecond)
+	if absF32(mainR.X-(draggedW+sideSheetSeamGap)) > 2 {
+		t.Fatalf("RTL settled mainR.X = %.1f, want %.1f", mainR.X, draggedW+sideSheetSeamGap)
+	}
+
+	// 6. Dynamic ReduceMotion mid-close settles immediately with zero pending frames.
+	tt.SetDirection(ui.LeftToRight)
+	tt.Frame()
+	open = false
+	tt.Frame()
+	tt.Advance(40 * time.Millisecond)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	if tt.FramePending() {
+		t.Fatal("ReduceMotion mid-exit Standard SideSheet left pending frames")
+	}
+	if absF32(mainR.W-960) > 1 {
+		t.Fatalf("ReduceMotion mid-exit did not snap closed: mainW=%.1f", mainR.W)
+	}
+	open = true
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("ReduceMotion open Standard SideSheet left pending frames")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleSplitter, "Divider"); !ok {
+		t.Fatal("ReduceMotion open Standard SideSheet did not mount RoleSplitter immediately")
+	}
+}

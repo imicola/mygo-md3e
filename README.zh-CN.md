@@ -150,7 +150,7 @@ func main() {
 ├── editabletext.go    # EditableText（基于 ui.EditableText 的双击/F2 就地重命名与行焦点归还）
 ├── colorpicker.go     # ColorPicker 与 ColorWell（复用 ui.ColorPicker HSVA/Hex + 5 档 HCT 样块与 L2 Popover）
 ├── popover.go         # Popover（ui.PopoverBase 桥接、每实例宿主键、嵌套退出传播与 L2 Flip 动效）
-├── sidesheet.go       # SideSheet（Standard SplitSecond 内联分栏、L3 Modal 自动降级、粘性 Header/Footer、DisableScroll/DisablePadding 与焦点归还）
+├── sidesheet.go       # SideSheet（Standard 弹簧推挤开合与 SplitSecond 内联分栏、L3 Modal 自动降级、粘性 Header/Footer、DisableScroll/DisablePadding 与焦点归还）
 ├── kbd.go             # KeyChord、FormatKeyChord 与非交互 Kbd 快捷键帽
 ├── commandpalette.go  # CommandPalette（每窗口局部栈、四级稳定排序、rune 级 RichText 高亮）
 ├── findbar.go         # FindBar（孤立 ui.FindBar 包装、Aa/.* 正则校验与 Replace 替换行）
