@@ -50,7 +50,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 │   └── status.go           # 状态、告警、人员、图表与徽章符号（32）
 ├── internal/
 │   └── mdicon/             # M3: 内置无外部依赖矢量路径/图标（Check, Close, Chevron, Search...）
-├── theme.go                # M3/M9/M17: md3e.Theme（含 Density/MonoFont/SurfaceStyle）、ThemeScope、AnimatedThemeScope、LerpTheme 与 ui.Theme 桥接
+├── theme.go                # M3/M9/M17: md3e.Theme（含 Density/MonoFont/SurfaceStyle）、ThemeFromSeed/ThemeFromColorScheme、ThemeScope、AnimatedThemeScope、LerpTheme 与 ui.Theme 桥接
 ├── surface.go              # M3/M9/M17: 无框 Tonal Surface、Elevation 阴影、暗色 E2/E3 顶部反射 (PaintTopSpecular)、高对比 1.5 DIP 边界与 Backdrop
 ├── typography.go           # M3/M9: Text、TextWith、TabularNums、ApplyTypeStyle 与 TypeStyleOf 排版辅助
 ├── choreography.go         # M18: 零 init() 动效编排底座（O/I/S 曲线、paintRamp、presence+epoch 模态宿主、anchoredTransition、staggerDelay）
@@ -228,6 +228,7 @@ MyGo 的 `ui.Context` 本身携带有 `*ui.Theme`（通过 `c.Theme()` 读取、
 
 1. **默认回退**：若外层未显式设置 `md3e.Theme`，组件内部调用 `md3e.CurrentTheme(c)` 时，应基于 `c.Theme()` 与 `c.Preferences()`（暗色模式 `Dark`、系统强调色 `Accent`、高对比度 `HighContrast`、减少动效 `ReduceMotion`）自动派生默认 MD3E 主题（带轻量化缓存，避免每帧重复计算整套 HCT 色板）。
 2. **局部与全局主题作用域**：
+   - `md3e.ThemeFromSeed(seed, opts...)` 从种子色动态派生 HCT 色板；`md3e.ThemeFromColorScheme(cs, opts...)` 则一等公民式接纳显式构建的精确 `tokens.ColorScheme`（`hasSeed = false`），配合 `ThemeOptions` 中的可选 `Warning`/`Success` 语义色覆盖，确保在 `ThemeScope`、`AnimatedThemeScope`、`LerpTheme`、`CurrentTheme` 与 `WithPreferences`（`HighContrast` 仅增强未预设高对比的轮廓线，不覆写自定义主色板或自定义语义色）下均无状态串扰。
    - `md3e.ThemeScope(c *ui.Context, theme *md3e.Theme, fn func()) ui.Element`：内部同时调用 `ui.Themed(c, theme.UITheme())` 并通过元素/上下文作用域传递 `*md3e.Theme`，使得根窗口、`ui.Overlay` 弹出层及嵌套预览区都能正确获取局部主题。
    - 当存在嵌套 `ui.Themed` 且与外层 `md3e.Theme` 不一致时，主题解析应能正确感知暗色/强调色变化，不出现“外层切暗色、内层控件颜色错乱”的问题。
 

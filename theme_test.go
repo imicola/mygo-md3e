@@ -1188,3 +1188,302 @@ func TestAnimatedThemeScopeTokensReduceMotionAndNoWeakRegistryLeak(t *testing.T)
 		AnimatedThemeScope(c, light, func() {}, ThemeTransitionOptions{}, ThemeTransitionOptions{})
 	}, 100, 50)
 }
+
+func testCustomColdWhiteColorScheme() tokens.ColorScheme {
+	cs := tokens.NewDynamicScheme(tokens.DynamicSchemeOptions{
+		Seed:         ui.Hex("#2563EB"),
+		Dark:         false,
+		Variant:      tokens.TonalSpot,
+		SurfaceStyle: tokens.SurfaceNeutral,
+	}).Colors
+	// Override surfaces to exact Android MaterialExpressiveTheme cold-white tokens.
+	cs.Background = ui.Hex("#F5F6FA")
+	cs.Surface = ui.Hex("#F5F6FA")
+	cs.SurfaceContainerLowest = ui.Hex("#FFFFFF")
+	cs.SurfaceContainerLow = ui.Hex("#FAFBFD")
+	cs.SurfaceContainer = ui.Hex("#FFFFFF")
+	cs.SurfaceContainerHigh = ui.Hex("#EEF0F6")
+	cs.SurfaceContainerHighest = ui.Hex("#E4E7F0")
+	cs.SurfaceDim = ui.Hex("#ECEEF4")
+	cs.SurfaceBright = ui.Hex("#FFFFFF")
+	cs.Outline = ui.Hex("#74777F")
+	cs.OutlineVariant = ui.Hex("#C4C6D0")
+	return cs
+}
+
+func testCustomDarkSlateColorScheme() tokens.ColorScheme {
+	cs := tokens.NewDynamicScheme(tokens.DynamicSchemeOptions{
+		Seed:         ui.Hex("#60A5FA"),
+		Dark:         true,
+		Variant:      tokens.TonalSpot,
+		SurfaceStyle: tokens.SurfaceNeutral,
+	}).Colors
+	cs.Background = ui.Hex("#0F172A")
+	cs.Surface = ui.Hex("#0F172A")
+	cs.SurfaceContainerLowest = ui.Hex("#090E1A")
+	cs.SurfaceContainerLow = ui.Hex("#162033")
+	cs.SurfaceContainer = ui.Hex("#1E293B")
+	cs.SurfaceContainerHigh = ui.Hex("#27354A")
+	cs.SurfaceContainerHighest = ui.Hex("#334155")
+	return cs
+}
+
+func TestThemeFromColorSchemeExactPreservationAndPreferences(t *testing.T) {
+	customCS := testCustomColdWhiteColorScheme()
+	customWarn := ui.Hex("#B45309")
+	customOnWarn := ui.Hex("#FFFFFF")
+	customWarnCont := ui.Hex("#FEF3C7")
+	customOnWarnCont := ui.Hex("#451A03")
+	customSuccess := ui.Hex("#047857")
+	customOnSuccess := ui.Hex("#FFFFFF")
+	customSuccessCont := ui.Hex("#D1FAE5")
+	customOnSuccessCont := ui.Hex("#064E3B")
+
+	beforeCompute := schemeComputeCount.Load()
+	th := ThemeFromColorScheme(customCS, ThemeOptions{
+		Motion:             motion.Standard,
+		Density:            tokens.DensityDesktop,
+		Font:               "Inter",
+		MonoFont:           "JetBrains Mono",
+		TextScale:          1.1,
+		Warning:            customWarn,
+		OnWarning:          customOnWarn,
+		WarningContainer:   customWarnCont,
+		OnWarningContainer: customOnWarnCont,
+		Success:            customSuccess,
+		OnSuccess:          customOnSuccess,
+		SuccessContainer:   customSuccessCont,
+		OnSuccessContainer: customOnSuccessCont,
+	})
+	if afterCompute := schemeComputeCount.Load(); afterCompute != beforeCompute {
+		t.Fatalf("ThemeFromColorScheme computed DynamicScheme %d times, want 0", afterCompute-beforeCompute)
+	}
+	if th.hasSeed {
+		t.Fatal("ThemeFromColorScheme must clear hasSeed")
+	}
+	if th.Colors != customCS {
+		t.Fatalf("ThemeFromColorScheme altered ColorScheme: Surface=%+v want=%+v", th.Colors.Surface, customCS.Surface)
+	}
+	if th.Warning != customWarn || th.OnWarning != customOnWarn ||
+		th.WarningContainer != customWarnCont || th.OnWarningContainer != customOnWarnCont ||
+		th.Success != customSuccess || th.OnSuccess != customOnSuccess ||
+		th.SuccessContainer != customSuccessCont || th.OnSuccessContainer != customOnSuccessCont {
+		t.Fatal("ThemeFromColorScheme did not preserve explicit semantic color overrides")
+	}
+	if got := SurfaceColorForElevation(th, tokens.Level0); got != ui.Hex("#F5F6FA") {
+		t.Fatalf("Level0 = %+v, want #F5F6FA", got)
+	}
+	if got := SurfaceColorForElevation(th, tokens.Level2); got != ui.Hex("#FFFFFF") {
+		t.Fatalf("Level2 = %+v, want #FFFFFF", got)
+	}
+	uiT := th.ToUITheme()
+	if uiT.Background != ui.Hex("#F5F6FA") || uiT.Surface != ui.Hex("#FFFFFF") || uiT.Warning != customWarn || uiT.Success != customSuccess {
+		t.Fatalf("ToUITheme mismatch: bg=%+v surf=%+v warn=%+v succ=%+v", uiT.Background, uiT.Surface, uiT.Warning, uiT.Success)
+	}
+
+	// Partial semantic overrides fill only zero fields without wiping set fields.
+	partialSem := ThemeFromColorScheme(customCS, ThemeOptions{
+		Warning: ui.Hex("#C2410C"),
+	})
+	if partialSem.Warning != ui.Hex("#C2410C") || partialSem.Success.A == 0 || partialSem.OnWarning.A == 0 {
+		t.Fatalf("partial semantic override lost custom or default roles: %+v", partialSem)
+	}
+
+	// WithPreferences applies HighContrast outline strengthening while keeping custom
+	// ColorScheme and custom semantic colors intact, and restores cleanly on normal prefs.
+	highPrefs := ui.Preferences{HighContrast: true, TextScale: 1.5, ReduceMotion: true}
+	normalPrefs := ui.Preferences{HighContrast: false, TextScale: 1, ReduceMotion: false}
+	high := th.WithPreferences(highPrefs)
+	if high.Contrast != tokens.ContrastHigh || !high.ReduceMotion || math.Abs(float64(high.TextScale-1.65)) > 1e-4 {
+		t.Fatalf("WithPreferences mismatch: c=%v rm=%v scale=%v", high.Contrast, high.ReduceMotion, high.TextScale)
+	}
+	if high.Colors.Surface != customCS.Surface || high.Colors.SurfaceContainer != customCS.SurfaceContainer ||
+		high.Colors.Primary != customCS.Primary {
+		t.Fatal("WithPreferences overwrote custom ColorScheme roles")
+	}
+	if high.Colors.Outline == customCS.Outline {
+		t.Fatal("HighContrast should strengthen Outline on standard-contrast ThemeFromColorScheme")
+	}
+	if high.Warning != customWarn || high.Success != customSuccess ||
+		high.WarningContainer != customWarnCont || high.SuccessContainer != customSuccessCont {
+		t.Fatal("HighContrast overwrote custom semantic Warning/Success roles")
+	}
+	restored := high.WithPreferences(normalPrefs)
+	if restored.Colors != customCS || restored.Contrast != tokens.ContrastStandard ||
+		restored.ReduceMotion || math.Abs(float64(restored.TextScale-1.1)) > 1e-4 ||
+		restored.Warning != customWarn || restored.Success != customSuccess {
+		t.Fatalf("WithPreferences round-trip did not restore exact custom theme: %+v", restored)
+	}
+
+	// Theme constructed already at ContrastHigh preserves even Outline verbatim.
+	explicitHC := ThemeFromColorScheme(customCS, ThemeOptions{Contrast: tokens.ContrastHigh})
+	hcAfter := explicitHC.WithPreferences(highPrefs)
+	if hcAfter.Colors.Outline != customCS.Outline || hcAfter.Colors.OutlineVariant != customCS.OutlineVariant {
+		t.Fatal("ContrastHigh ThemeFromColorScheme had Outline altered by HighContrast preference")
+	}
+
+	// Zero ColorScheme falls back safely without transparent text/surface roles.
+	zeroTh := ThemeFromColorScheme(tokens.ColorScheme{})
+	assertAllColorsOpaque(t, "ThemeFromColorScheme(zero)", zeroTh)
+
+	// Passing more than one ThemeOptions must panic.
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected ThemeFromColorScheme with 2 options to panic")
+		}
+	}()
+	_ = ThemeFromColorScheme(customCS, ThemeOptions{}, ThemeOptions{})
+}
+
+func TestThemeFromColorSchemeScopesLerpAndAnimation(t *testing.T) {
+	lightCS := testCustomColdWhiteColorScheme()
+	darkCS := testCustomDarkSlateColorScheme()
+	altCS := lightCS
+	altCS.Primary = ui.Hex("#7C3AED")
+	altCS.Surface = ui.Hex("#F0F4F8")
+
+	lightCustom := ThemeFromColorScheme(lightCS, ThemeOptions{Dark: false, Font: "Inter"})
+	altCustom := ThemeFromColorScheme(altCS, ThemeOptions{Dark: false, Font: "Inter"})
+	darkCustom := ThemeFromColorScheme(darkCS, ThemeOptions{Dark: true, Font: "Inter"})
+
+	// Two distinct ThemeFromColorScheme themes in ThemeScope never collide in cache.
+	var outerGot, altGot, innerGot, overlayGot, uiDarkGot *Theme
+	activeOuter := lightCustom
+	tt := ui.NewTester(func(c *ui.Context) {
+		ThemeScope(c, activeOuter, func() {
+			outerGot = CurrentTheme(c)
+			ThemeScope(c, darkCustom, func() {
+				innerGot = CurrentTheme(c)
+				ui.Overlay(c, func() {
+					overlayGot = CurrentTheme(c)
+					ui.Box(c).Size(10, 10)
+				})
+			})
+			ui.Themed(c, ui.DarkTheme()).Children(func() {
+				uiDarkGot = CurrentTheme(c)
+			})
+		})
+	}, 320, 200)
+	if outerGot == nil || outerGot.Colors != lightCS {
+		t.Fatalf("outer ThemeScope lost custom light ColorScheme: %+v", outerGot)
+	}
+	if innerGot == nil || innerGot.Colors != darkCS || !innerGot.Dark {
+		t.Fatalf("inner ThemeScope lost custom dark ColorScheme: %+v", innerGot)
+	}
+	if overlayGot == nil || overlayGot.Colors != darkCS {
+		t.Fatalf("Overlay did not inherit custom ColorScheme: %+v", overlayGot)
+	}
+	if uiDarkGot == nil || !uiDarkGot.Dark {
+		t.Fatalf("nested ui.Themed(DarkTheme) did not override CurrentTheme: %+v", uiDarkGot)
+	}
+
+	activeOuter = altCustom
+	tt.Frame()
+	altGot = outerGot
+	if altGot == nil || altGot.Colors != altCS {
+		t.Fatalf("switching between two custom ColorSchemes collided in cache: got Surface=%+v want=%+v", altGot.Colors.Surface, altCS.Surface)
+	}
+
+	// ThemeScope Preferences toggling preserves custom colors and recovers cleanly.
+	tt.SetPreferences(ui.Preferences{HighContrast: true, TextScale: 1.25, ReduceMotion: true})
+	if outerGot.Colors.Surface != altCS.Surface || outerGot.Contrast != tokens.ContrastHigh ||
+		!outerGot.ReduceMotion || math.Abs(float64(outerGot.TextScale-1.25)) > 1e-4 {
+		t.Fatalf("ThemeScope preferences corrupted custom ColorScheme: %+v", outerGot)
+	}
+	tt.SetPreferences(ui.Preferences{HighContrast: false, TextScale: 1, ReduceMotion: false})
+	if outerGot.Colors != altCS || outerGot.Contrast != tokens.ContrastStandard || outerGot.ReduceMotion {
+		t.Fatalf("ThemeScope failed to restore custom ColorScheme after prefs reset: %+v", outerGot)
+	}
+
+	// LerpTheme endpoints and midpoint contrast.
+	beforeCount := schemeComputeCount.Load()
+	if got := LerpTheme(lightCustom, darkCustom, 0); got.Colors != lightCS {
+		t.Fatal("LerpTheme(custom, 0) did not preserve light custom ColorScheme")
+	}
+	if got := LerpTheme(lightCustom, darkCustom, 1); got.Colors != darkCS {
+		t.Fatal("LerpTheme(custom, 1) did not preserve dark custom ColorScheme")
+	}
+	mid := LerpTheme(lightCustom, darkCustom, 0.5)
+	if after := schemeComputeCount.Load(); after != beforeCount {
+		t.Fatalf("LerpTheme on custom ColorSchemes triggered %d DynamicScheme computations", after-beforeCount)
+	}
+	if r := contrastRatio(mid.Colors.OnSurface, mid.Colors.Surface); r < 4.49 {
+		t.Fatalf("LerpTheme(custom, 0.5) OnSurface/Surface contrast = %.2f (< 4.5)", r)
+	}
+
+	// AnimatedThemeScope smoothly transitions between two custom ColorSchemes without
+	// invoking DynamicScheme or leaking registry entries.
+	target := lightCustom
+	var animGot, animOverlay *Theme
+	animTT := ui.NewTester(func(c *ui.Context) {
+		AnimatedThemeScope(c, target, func() {
+			animGot = CurrentTheme(c)
+			ui.Box(c).Size(40, 40)
+			ui.Overlay(c, func() {
+				animOverlay = CurrentTheme(c)
+				ui.Box(c).Size(10, 10)
+			})
+		}).Fill()
+	}, 240, 180)
+	if animGot == nil || animGot.Colors != lightCS || animTT.FramePending() {
+		t.Fatalf("initial AnimatedThemeScope state mismatch: pending=%v", animTT.FramePending())
+	}
+
+	target = darkCustom
+	animTT.Frame()
+	if !animTT.FramePending() {
+		t.Fatal("AnimatedThemeScope did not schedule frames when switching custom ColorSchemes")
+	}
+	animBefore := schemeComputeCount.Load()
+	animTT.Advance(48 * time.Millisecond)
+	if after := schemeComputeCount.Load(); after != animBefore {
+		t.Fatalf("AnimatedThemeScope computed %d DynamicSchemes mid-flight", after-animBefore)
+	}
+	if animGot.Colors == lightCS || animGot.Colors == darkCS {
+		t.Fatal("AnimatedThemeScope did not interpolate between custom ColorSchemes")
+	}
+	if animOverlay.Colors != animGot.Colors {
+		t.Fatal("Overlay did not follow AnimatedThemeScope custom ColorScheme transition")
+	}
+	animTT.Advance(400 * time.Millisecond)
+	if animTT.FramePending() {
+		t.Fatal("AnimatedThemeScope custom ColorScheme transition did not settle")
+	}
+	if animGot.Colors != darkCS || animOverlay.Colors != darkCS {
+		t.Fatal("AnimatedThemeScope did not converge to exact custom dark ColorScheme")
+	}
+}
+
+func TestContentColorForCustomMidLuminanceContrast(t *testing.T) {
+	light := ThemeFromSeed(DefaultSeedColor)
+	dark := ThemeFromSeed(DefaultSeedColor, ThemeOptions{Dark: true})
+
+	for _, th := range []*Theme{light, dark} {
+		for _, bg := range []ui.Color{
+			ui.Hex("#D97706"),
+			ui.Hex("#059669"),
+			ui.Hex("#0284C7"),
+			ui.Hex("#2563EB"),
+			ui.Hex("#FEF3C7"),
+			ui.Hex("#1E293B"),
+		} {
+			fg := th.ContentColorFor(bg)
+			if fg.A == 0 {
+				t.Fatalf("ContentColorFor(%+v) returned transparent ink", bg)
+			}
+			got := contrastRatio(fg, bg)
+			altDark := contrastRatio(ui.Hex("#1d1b20"), bg)
+			altLight := contrastRatio(ui.Hex("#ffffff"), bg)
+			if got+0.25 < min(4.5, max(altDark, altLight)) {
+				t.Fatalf("ContentColorFor(%+v) picked suboptimal ink %+v (ratio %.2f vs best %.2f)",
+					bg, fg, got, max(altDark, altLight))
+			}
+		}
+	}
+
+	// Partial theme with unset OnSurface must still return opaque contrasting ink.
+	partial := &Theme{Colors: tokens.ColorScheme{Primary: ui.Hex("#2563EB")}}
+	if fg := partial.ContentColorFor(ui.Hex("#FFFFFF")); fg.A == 0 {
+		t.Fatal("partial Theme.ContentColorFor returned transparent ink")
+	}
+}

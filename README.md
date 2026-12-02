@@ -135,7 +135,7 @@ Key conventions:
 ├── shape/             # RoundedPolygon primitives, 35 built-in MD3E shapes, bijective cubic Bézier Morph
 ├── symbols/           # 252 zero-bloat rounded 24x24 vector symbols (per-icon DCE, Draw matches IconDraw)
 ├── internal/mdicon/   # Zero-registry 24x24 vector icons used by library chrome
-├── theme.go           # Theme (with Density & MonoFont), ThemeFromSeed, DefaultTheme, ThemeScope, CurrentTheme
+├── theme.go           # Theme (with Density & MonoFont), ThemeFromSeed, ThemeFromColorScheme, DefaultTheme, ThemeScope, CurrentTheme
 ├── surface.go         # Surface container, tonal elevation, shadows, Hairline, gradients, Backdrop slot
 ├── typography.go      # Text, TextWith, TabularNums, TruncateMode, ApplyTypeStyle, TypeStyleOf
 ├── ripple.go          # AttachStateLayer, AttachRipple (DrawOver state tracking + pointer-origin ripples)
@@ -220,7 +220,7 @@ The root `md3e` package builds on `tokens`, `motion`, `shape`, and `internal/mdi
 
 ### Core Primitives (`md3e`)
 
-`Theme`, `ThemeOptions`, `ThemeFromSeed`, `DefaultTheme`, `ThemeScope`, `CurrentTheme`, `DefaultSeedColor`, `ShapeScale`, `DefaultShapeScale`, `Surface`, `SurfaceOptions`, `SurfaceColorForElevation`, `ApplyTonalElevation`, `ApplyElevationShadows`, `Text`, `TextWith`, `TextOptions`, `TruncateMode`, `TabularNums`, `ApplyTypeStyle`, `TypeStyleOf`, `AttachStateLayer`, `AttachRipple`, `IconDraw`.
+`Theme`, `ThemeOptions`, `ThemeFromSeed`, `ThemeFromColorScheme`, `DefaultTheme`, `ThemeScope`, `AnimatedThemeScope`, `LerpTheme`, `CurrentTheme`, `DefaultSeedColor`, `ShapeScale`, `DefaultShapeScale`, `Surface`, `SurfaceOptions`, `SurfaceColorForElevation`, `ApplyTonalElevation`, `ApplyElevationShadows`, `Text`, `TextWith`, `TextOptions`, `TruncateMode`, `TabularNums`, `ApplyTypeStyle`, `TypeStyleOf`, `AttachStateLayer`, `AttachRipple`, `IconDraw`.
 
 ### Actions & Bars
 
@@ -349,7 +349,7 @@ md3e.ThemeScope(c, th, func() {
 })
 ```
 
-`ThemeFromSeed` computes a full HCT tonal palette, so cache the `*md3e.Theme` instance in application state and rebuild it only when seed, variant, contrast, or dark mode changes.
+`ThemeFromSeed` computes a full HCT tonal palette, so cache the `*md3e.Theme` instance in application state and rebuild it only when seed, variant, contrast, or dark mode changes. For applications that supply an exact pre-computed `tokens.ColorScheme` (such as a fixed light cold-white `#F5F6FA` canvas with `#FFFFFF` `SurfaceContainer` matched 1:1 with Android `MaterialExpressiveTheme`), use `md3e.ThemeFromColorScheme(cs, opts...)`—all palette roles and optional `ThemeOptions` `Warning`/`Success` overrides are preserved verbatim across `ThemeScope`, `AnimatedThemeScope`, `LerpTheme`, and `WithPreferences`.
 
 ### MotionScheme
 

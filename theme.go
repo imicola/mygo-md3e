@@ -88,7 +88,8 @@ func (s ShapeScale) Radius(scale tokens.ShapeScale) float32 {
 	return v
 }
 
-// ThemeOptions configures how ThemeFromSeed constructs an MD3E theme.
+// ThemeOptions configures how ThemeFromSeed and ThemeFromColorScheme construct
+// an MD3E theme.
 type ThemeOptions struct {
 	Dark         bool
 	Variant      tokens.Variant
@@ -102,6 +103,17 @@ type ThemeOptions struct {
 	ReduceMotion bool
 	Shapes       *ShapeScale
 	Typography   *tokens.TypographyScale
+
+	// Optional overrides for extended semantic status roles. Fields with alpha
+	// > 0 override the default semantic palette matching Dark and Contrast.
+	Warning            ui.Color
+	OnWarning          ui.Color
+	WarningContainer   ui.Color
+	OnWarningContainer ui.Color
+	Success            ui.Color
+	OnSuccess          ui.Color
+	SuccessContainer   ui.Color
+	OnSuccessContainer ui.Color
 }
 
 // Theme aggregates all Material Design 3 Expressive design tokens and runtime
@@ -172,6 +184,34 @@ func ThemeFromSeed(seed ui.Color, opts ...ThemeOptions) *Theme {
 	contrast := sanitizeContrast(o.Contrast)
 	surfaceStyle := o.SurfaceStyle.Normalize()
 	colors := cachedColorScheme(seed, o.Dark, o.Variant, contrast, surfaceStyle)
+	return buildTheme(colors, seed, true, o)
+}
+
+// ThemeFromColorScheme constructs an MD3E Theme directly from an explicit
+// tokens.ColorScheme without regenerating palette roles from a seed color.
+// At most one ThemeOptions value may be passed; zero options yields a light
+// theme with Expressive spring motion and standard contrast. If cs is the zero
+// ColorScheme, it falls back to a default palette derived from DefaultSeedColor
+// with opts; otherwise every color role in cs is preserved verbatim.
+func ThemeFromColorScheme(cs tokens.ColorScheme, opts ...ThemeOptions) *Theme {
+	if len(opts) > 1 {
+		panic("md3e: ThemeFromColorScheme takes at most one ThemeOptions")
+	}
+	var o ThemeOptions
+	if len(opts) == 1 {
+		o = opts[0]
+	}
+	if cs == (tokens.ColorScheme{}) {
+		contrast := sanitizeContrast(o.Contrast)
+		surfaceStyle := o.SurfaceStyle.Normalize()
+		cs = cachedColorScheme(DefaultSeedColor, o.Dark, o.Variant, contrast, surfaceStyle)
+	}
+	return buildTheme(cs, ui.Color{}, false, o)
+}
+
+func buildTheme(colors tokens.ColorScheme, seed ui.Color, hasSeed bool, o ThemeOptions) *Theme {
+	contrast := sanitizeContrast(o.Contrast)
+	surfaceStyle := o.SurfaceStyle.Normalize()
 
 	shapes := DefaultShapeScale()
 	if o.Shapes != nil {
@@ -184,62 +224,141 @@ func ThemeFromSeed(seed ui.Color, opts ...ThemeOptions) *Theme {
 
 	scale := sanitizePositiveScale(o.TextScale, 1)
 
-	t := &Theme{
-		Dark:         o.Dark,
-		Colors:       colors,
-		SurfaceStyle: surfaceStyle,
-		Motion:       o.Motion,
-		Density:      o.Density.Normalize(),
-		Typography:   typo,
-		Shapes:       shapes,
-		Contrast:     contrast,
-		TextScale:    scale,
-		ReduceMotion: o.ReduceMotion,
-		Font:         o.Font,
-		MonoFont:     o.MonoFont,
-		seed:         seed,
-		hasSeed:      true,
-		variant:      o.Variant,
+	variant := o.Variant
+	if !hasSeed {
+		variant = 0
 	}
-	applySemanticRoles(t)
+	t := &Theme{
+		Dark:               o.Dark,
+		Colors:             colors,
+		SurfaceStyle:       surfaceStyle,
+		Motion:             o.Motion,
+		Density:            o.Density.Normalize(),
+		Typography:         typo,
+		Shapes:             shapes,
+		Contrast:           contrast,
+		TextScale:          scale,
+		ReduceMotion:       o.ReduceMotion,
+		Font:               o.Font,
+		MonoFont:           o.MonoFont,
+		Warning:            o.Warning,
+		OnWarning:          o.OnWarning,
+		WarningContainer:   o.WarningContainer,
+		OnWarningContainer: o.OnWarningContainer,
+		Success:            o.Success,
+		OnSuccess:          o.OnSuccess,
+		SuccessContainer:   o.SuccessContainer,
+		OnSuccessContainer: o.OnSuccessContainer,
+		seed:               seed,
+		hasSeed:            hasSeed,
+		variant:            variant,
+	}
+	fillMissingSemanticRoles(t)
 	return t
 }
 
-func applySemanticRoles(t *Theme) {
-	if t.Dark {
-		t.Warning = ui.Hex("#ffb951")
-		t.OnWarning = ui.Hex("#472a00")
-		t.WarningContainer = ui.Hex("#653e00")
-		t.OnWarningContainer = ui.Hex("#ffddb3")
-		t.Success = ui.Hex("#7adc77")
-		t.OnSuccess = ui.Hex("#00390a")
-		t.SuccessContainer = ui.Hex("#005313")
-		t.OnSuccessContainer = ui.Hex("#95f990")
-		if t.Contrast >= tokens.ContrastHigh {
-			t.Warning = ui.Hex("#ffddb3")
-			t.OnWarning = ui.Hex("#261400")
-			t.WarningContainer = ui.Hex("#583500")
-			t.OnWarningContainer = ui.Hex("#fff1df")
-			t.Success = ui.Hex("#b8ffb0")
-			t.OnSuccess = ui.Hex("#002204")
-			t.SuccessContainer = ui.Hex("#004b10")
-			t.OnSuccessContainer = ui.Hex("#d4ffd0")
+type semanticPalette struct {
+	warning, onWarning, warningContainer, onWarningContainer ui.Color
+	success, onSuccess, successContainer, onSuccessContainer ui.Color
+}
+
+func defaultSemanticRoles(dark bool, contrast tokens.Contrast) semanticPalette {
+	if dark {
+		p := semanticPalette{
+			warning:            ui.Hex("#ffb951"),
+			onWarning:          ui.Hex("#472a00"),
+			warningContainer:   ui.Hex("#653e00"),
+			onWarningContainer: ui.Hex("#ffddb3"),
+			success:            ui.Hex("#7adc77"),
+			onSuccess:          ui.Hex("#00390a"),
+			successContainer:   ui.Hex("#005313"),
+			onSuccessContainer: ui.Hex("#95f990"),
 		}
-		return
+		if contrast >= tokens.ContrastHigh {
+			p.warning = ui.Hex("#ffddb3")
+			p.onWarning = ui.Hex("#261400")
+			p.warningContainer = ui.Hex("#583500")
+			p.onWarningContainer = ui.Hex("#fff1df")
+			p.success = ui.Hex("#b8ffb0")
+			p.onSuccess = ui.Hex("#002204")
+			p.successContainer = ui.Hex("#004b10")
+			p.onSuccessContainer = ui.Hex("#d4ffd0")
+		}
+		return p
 	}
-	t.Warning = ui.Hex("#855400")
-	t.OnWarning = ui.Hex("#ffffff")
-	t.WarningContainer = ui.Hex("#ffddb3")
-	t.OnWarningContainer = ui.Hex("#2a1800")
-	t.Success = ui.Hex("#146c2e")
-	t.OnSuccess = ui.Hex("#ffffff")
-	t.SuccessContainer = ui.Hex("#b6f2b3")
-	t.OnSuccessContainer = ui.Hex("#002107")
-	if t.Contrast >= tokens.ContrastHigh {
-		t.Warning = ui.Hex("#543300")
-		t.WarningContainer = ui.Hex("#ffd099")
-		t.Success = ui.Hex("#004717")
-		t.SuccessContainer = ui.Hex("#90ec8d")
+	p := semanticPalette{
+		warning:            ui.Hex("#855400"),
+		onWarning:          ui.Hex("#ffffff"),
+		warningContainer:   ui.Hex("#ffddb3"),
+		onWarningContainer: ui.Hex("#2a1800"),
+		success:            ui.Hex("#146c2e"),
+		onSuccess:          ui.Hex("#ffffff"),
+		successContainer:   ui.Hex("#b6f2b3"),
+		onSuccessContainer: ui.Hex("#002107"),
+	}
+	if contrast >= tokens.ContrastHigh {
+		p.warning = ui.Hex("#543300")
+		p.warningContainer = ui.Hex("#ffd099")
+		p.success = ui.Hex("#004717")
+		p.successContainer = ui.Hex("#90ec8d")
+	}
+	return p
+}
+
+func fillMissingSemanticRoles(t *Theme) {
+	p := defaultSemanticRoles(t.Dark, t.Contrast)
+	if t.Warning.A == 0 {
+		t.Warning = p.warning
+	}
+	if t.OnWarning.A == 0 {
+		t.OnWarning = p.onWarning
+	}
+	if t.WarningContainer.A == 0 {
+		t.WarningContainer = p.warningContainer
+	}
+	if t.OnWarningContainer.A == 0 {
+		t.OnWarningContainer = p.onWarningContainer
+	}
+	if t.Success.A == 0 {
+		t.Success = p.success
+	}
+	if t.OnSuccess.A == 0 {
+		t.OnSuccess = p.onSuccess
+	}
+	if t.SuccessContainer.A == 0 {
+		t.SuccessContainer = p.successContainer
+	}
+	if t.OnSuccessContainer.A == 0 {
+		t.OnSuccessContainer = p.onSuccessContainer
+	}
+}
+
+func upgradeSemanticRolesForHighContrast(cp *Theme, orig Theme) {
+	prev := defaultSemanticRoles(orig.Dark, orig.Contrast)
+	hc := defaultSemanticRoles(cp.Dark, tokens.ContrastHigh)
+	if orig.Warning == prev.warning || orig.Warning.A == 0 {
+		cp.Warning = hc.warning
+	}
+	if orig.OnWarning == prev.onWarning || orig.OnWarning.A == 0 {
+		cp.OnWarning = hc.onWarning
+	}
+	if orig.WarningContainer == prev.warningContainer || orig.WarningContainer.A == 0 {
+		cp.WarningContainer = hc.warningContainer
+	}
+	if orig.OnWarningContainer == prev.onWarningContainer || orig.OnWarningContainer.A == 0 {
+		cp.OnWarningContainer = hc.onWarningContainer
+	}
+	if orig.Success == prev.success || orig.Success.A == 0 {
+		cp.Success = hc.success
+	}
+	if orig.OnSuccess == prev.onSuccess || orig.OnSuccess.A == 0 {
+		cp.OnSuccess = hc.onSuccess
+	}
+	if orig.SuccessContainer == prev.successContainer || orig.SuccessContainer.A == 0 {
+		cp.SuccessContainer = hc.successContainer
+	}
+	if orig.OnSuccessContainer == prev.onSuccessContainer || orig.OnSuccessContainer.A == 0 {
+		cp.OnSuccessContainer = hc.onSuccessContainer
 	}
 }
 
@@ -290,10 +409,12 @@ func (t *Theme) TypeStyle(role tokens.TypeRole, emphasized ...bool) tokens.TypeS
 // background roles, falling back to high-contrast light/dark ink by luminance.
 func (t *Theme) ContentColorFor(bg ui.Color) ui.Color {
 	if t == nil {
-		if relativeLuminance(bg) > 0.35 {
-			return ui.Hex("#1d1b20")
+		darkInk := ui.Hex("#1d1b20")
+		lightInk := ui.Hex("#f5eff7")
+		if contrastRatio(darkInk, bg) >= contrastRatio(lightInk, bg) {
+			return darkInk
 		}
-		return ui.Hex("#f5eff7")
+		return lightInk
 	}
 	cs := t.Colors
 	switch bg {
@@ -341,16 +462,18 @@ func (t *Theme) ContentColorFor(bg ui.Color) ui.Color {
 		if bg.A == 0 {
 			return cs.OnSurface
 		}
-		if relativeLuminance(bg) > 0.35 {
-			if relativeLuminance(cs.OnSurface) < 0.25 {
-				return cs.OnSurface
-			}
-			return ui.Hex("#1d1b20")
+		darkInk := ui.Hex("#1d1b20")
+		if cs.OnSurface.A > 0 && relativeLuminance(cs.OnSurface) < 0.25 && contrastRatio(cs.OnSurface, bg) >= 4.5 {
+			darkInk = cs.OnSurface
 		}
-		if relativeLuminance(cs.OnSurface) > 0.65 {
-			return cs.OnSurface
+		lightInk := ui.Hex("#ffffff")
+		if cs.OnSurface.A > 0 && relativeLuminance(cs.OnSurface) > 0.65 && contrastRatio(cs.OnSurface, bg) >= 4.5 {
+			lightInk = cs.OnSurface
 		}
-		return ui.Hex("#ffffff")
+		if contrastRatio(darkInk, bg) >= contrastRatio(lightInk, bg) {
+			return darkInk
+		}
+		return lightInk
 	}
 }
 
@@ -472,9 +595,7 @@ func sanitizeTheme(t Theme) Theme {
 	t.Shapes = sanitizeShapeScale(t.Shapes)
 	t.Contrast = sanitizeContrast(t.Contrast)
 	t.TextScale = sanitizePositiveScale(t.TextScale, 1)
-	if t.Warning.A == 0 || t.Success.A == 0 {
-		applySemanticRoles(&t)
-	}
+	fillMissingSemanticRoles(&t)
 	return t
 }
 
@@ -574,15 +695,16 @@ func (t *Theme) resolvedValue(p ui.Preferences) Theme {
 		cp.Contrast = tokens.ContrastHigh
 		if cp.hasSeed {
 			cp.Colors = cachedColorScheme(cp.seed, cp.Dark, cp.variant, tokens.ContrastHigh, cp.SurfaceStyle)
-			applySemanticRoles(&cp)
 		} else {
-			// Manual theme without a seed: raise outline legibility while keeping custom palette intact.
+			// Manual/ColorScheme theme without a seed: raise outline legibility while keeping custom palette intact.
 			if cp.Colors.Outline.A > 0 && cp.Colors.OnSurface.A > 0 {
 				cp.Colors.Outline = cp.Colors.Outline.Mix(cp.Colors.OnSurface, 0.5)
+			}
+			if cp.Colors.OutlineVariant.A > 0 && cp.Colors.OnSurfaceVariant.A > 0 {
 				cp.Colors.OutlineVariant = cp.Colors.OutlineVariant.Mix(cp.Colors.OnSurfaceVariant, 0.5)
 			}
-			applySemanticRoles(&cp)
 		}
+		upgradeSemanticRolesForHighContrast(&cp, orig)
 	}
 
 	baseScale := sanitizePositiveScale(orig.TextScale, 1)

@@ -135,7 +135,7 @@ func main() {
 ├── shape/             # RoundedPolygon 基元、35 种内置 MD3E 形状与双向 Cubic Bézier Morph
 ├── symbols/           # 252 个零膨胀 24×24 圆角矢量符号子包（单图标级 DCE，Draw 兼容 IconDraw）
 ├── internal/mdicon/   # 内置零全局注册表的 24×24 矢量图标
-├── theme.go           # Theme（含 Density 与 MonoFont）/ ThemeFromSeed / DefaultTheme / ThemeScope / CurrentTheme
+├── theme.go           # Theme（含 Density 与 MonoFont）/ ThemeFromSeed / ThemeFromColorScheme / DefaultTheme / ThemeScope / CurrentTheme
 ├── surface.go         # Surface 容器、Tonal Elevation、阴影、Hairline 微高光、渐变与 Backdrop 装饰槽
 ├── typography.go      # Text / TextWith / TabularNums / TruncateMode / ApplyTypeStyle / TypeStyleOf
 ├── ripple.go          # AttachStateLayer / AttachRipple（DrawOver 态层与指针起点涟漪）
@@ -220,7 +220,7 @@ func main() {
 
 ### 主题与基础设施（`md3e`）
 
-`Theme`、`ThemeOptions`、`ThemeFromSeed`、`DefaultTheme`、`ThemeScope`、`CurrentTheme`、`DefaultSeedColor`、`ShapeScale`、`DefaultShapeScale`、`Surface`、`SurfaceOptions`、`SurfaceColorForElevation`、`ApplyTonalElevation`、`ApplyElevationShadows`、`Text`、`TextWith`、`TextOptions`、`TruncateMode`、`TabularNums`、`ApplyTypeStyle`、`TypeStyleOf`、`AttachStateLayer`、`AttachRipple`、`IconDraw`。
+`Theme`、`ThemeOptions`、`ThemeFromSeed`、`ThemeFromColorScheme`、`DefaultTheme`、`ThemeScope`、`AnimatedThemeScope`、`LerpTheme`、`CurrentTheme`、`DefaultSeedColor`、`ShapeScale`、`DefaultShapeScale`、`Surface`、`SurfaceOptions`、`SurfaceColorForElevation`、`ApplyTonalElevation`、`ApplyElevationShadows`、`Text`、`TextWith`、`TextOptions`、`TruncateMode`、`TabularNums`、`ApplyTypeStyle`、`TypeStyleOf`、`AttachStateLayer`、`AttachRipple`、`IconDraw`。
 
 ### 操作与栏
 
@@ -349,7 +349,7 @@ md3e.ThemeScope(c, th, func() {
 })
 ```
 
-`ThemeFromSeed` 会计算完整 HCT 色板，建议在应用状态中缓存 `*md3e.Theme` 实例，仅在 Seed / Variant / Contrast / Dark 变化时重建。
+`ThemeFromSeed` 会计算完整 HCT 色板，建议在应用状态中缓存 `*md3e.Theme` 实例，仅在 Seed / Variant / Contrast / Dark 变化时重建。若需要直接使用与 Android `MaterialExpressiveTheme` 1:1 对齐的精确固定 `tokens.ColorScheme`（例如 `#F5F6FA` 冷白画布与 `#FFFFFF` `SurfaceContainer`），请使用 `md3e.ThemeFromColorScheme(cs, opts...)`——自定义色板与 `ThemeOptions` 中的 `Warning`/`Success` 语义色覆盖会在 `ThemeScope`、`AnimatedThemeScope`、`LerpTheme` 与 `WithPreferences` 下被原样保留，不被种子派生算法覆写。
 
 ### MotionScheme
 
