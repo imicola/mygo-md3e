@@ -16,9 +16,10 @@ const (
 	// NavigationRailIndicatorPill renders the default MD3E SecondaryContainer
 	// capsule that slides vertically between destinations.
 	NavigationRailIndicatorPill NavigationRailIndicatorStyle = iota
-	// NavigationRailIndicatorPillWithBar pairs the sliding active capsule with
-	// a desktop-style leading accent bar (on the left in LTR, right in RTL)
-	// that tracks the active destination alongside the capsule.
+	// NavigationRailIndicatorPillWithBar pairs an in-place fading
+	// SecondaryContainer capsule (FastEffects) with a desktop-style leading
+	// Primary accent bar (on the left in LTR, right in RTL) whose vertical
+	// span is driven directly by the Expressive elastic worm indicator.
 	NavigationRailIndicatorPillWithBar
 )
 
@@ -97,6 +98,7 @@ type (
 type navRailIndicatorState struct {
 	set              bool
 	hasSel           bool
+	lastShowBar      bool
 	elastic          elasticIndicatorState
 	alpha            float32
 	builtRelY        float32
@@ -109,11 +111,14 @@ type navRailIndicatorState struct {
 // vertical strip of destinations along the start edge of a window. Collapsed,
 // it is 80 DIP wide and stacks each icon over its short label; expanded, it
 // grows to the Density default (256/192/180 DIP) or ExpandedWidth with the icon
-// and label in a row on a SecondaryContainer pill whose leading edge advances
-// with the Fast Spatial spring while the trailing edge follows with Default
-// Spatial for an Expressive elastic worm transition. The rail width springs
-// between collapsed and expanded with the Default Spatial spring, and reduced
-// motion settles both at once with zero pending frames.
+// and label in a row on a SecondaryContainer pill. In the default
+// NavigationRailIndicatorPill style, the pill's leading edge advances with the
+// Fast Spatial spring while the trailing edge follows with Default Spatial for
+// an Expressive elastic worm transition; in NavigationRailIndicatorPillWithBar,
+// each destination capsule cross-fades in place (FastEffects) while the leading
+// Primary accent bar stretches elastically across destinations. The rail width
+// springs between collapsed and expanded with the Default Spatial spring, and
+// reduced motion settles both at once with zero pending frames.
 //
 // An optional Header slot holds a FAB, and the arrows move the focus among the
 // destinations, Enter or Space choosing:
@@ -216,13 +221,18 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 		itemH:            itemH,
 	}
 
+	showBar := o.IndicatorStyle == NavigationRailIndicatorPillWithBar
 	var listCol ui.Element
 	var stackItemEls [12]ui.Element
+	var stackPillCols [12]ui.Color
 	var itemEls []ui.Element
+	var itemPillCols []ui.Color
 	if len(destinations) <= len(stackItemEls) {
 		itemEls = stackItemEls[:len(destinations)]
+		itemPillCols = stackPillCols[:len(destinations)]
 	} else {
 		itemEls = make([]ui.Element, len(destinations))
+		itemPillCols = make([]ui.Color, len(destinations))
 	}
 
 	root.Children(func() {
@@ -242,7 +252,7 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 				listCol = ui.Column(c.Key(navRailListKey{})).FillWidth().PaddingX(padX).Gap(itemGap)
 				listCol.Children(func() {
 					for i := range destinations {
-						itemEls[i] = navRailDestination(c, th, cs, &destinations[i], i, o, expand, itemW, cfg)
+						itemEls[i], itemPillCols[i] = navRailDestination(c, th, cs, &destinations[i], i, o, expand, itemW, cfg, showBar)
 					}
 				})
 			})
@@ -296,12 +306,15 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 			H: targetH,
 		}
 		targetPill, _ := navRailPillRect(targetCell, expandT, 0, rtl, cfg)
-		pillTop, pillBottom := targetPill.Y, targetPill.Y+targetPill.H
+		indLoTarget, indHiTarget := targetPill.Y, targetPill.Y+targetPill.H
+		if showBar {
+			indLoTarget, indHiTarget = accentBarTargetSpan(indLoTarget, indHiTarget)
+		}
 
 		if !ind.set || !ind.hasSel {
 			// First frame or appearing from deselected (-1): snap coordinates
 			// immediately so the indicator never flies in from y = 0.
-			ind.elastic.jump(listCol, animChan0, animChan1, pillTop, pillBottom)
+			ind.elastic.jump(listCol, animChan0, animChan1, indLoTarget, indHiTarget)
 			if !ind.set {
 				ind.alpha = listCol.Jump(animChan2, 1)
 			} else {
@@ -309,23 +322,12 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 			}
 			ind.set = true
 			ind.hasSel = true
-		} else {
-			ind.elastic.step(listCol, th, animChan0, animChan1, pillTop, pillBottom, reduce)
+		} else if ind.lastShowBar != showBar {
+			ind.elastic.jump(listCol, animChan0, animChan1, indLoTarget, indHiTarget)
 			ind.alpha = animateValue(listCol, animChan2, 1, th.Animation(motion.FastEffects), reduce)
-		}
-
-		if selEl.Valid() {
-			// Draw (not DrawOver) preserves attachRippleWithContext's DrawOver
-			// state layer on selEl while verifying layout sync after listCol.Draw.
-			selEl.Draw(func(_ *ui.Painter, tr ui.Rect) {
-				if !selEl.Valid() || !ind.paintedListValid || tr.W <= 0 || tr.H <= 0 {
-					return
-				}
-				if absF32((tr.Y-ind.paintedListY)-ind.builtRelY) > 0.5 ||
-					absF32(tr.H-ind.builtItemH) > 0.5 {
-					srv.Invalidate()
-				}
-			})
+		} else {
+			ind.elastic.step(listCol, th, animChan0, animChan1, indLoTarget, indHiTarget, reduce)
+			ind.alpha = animateValue(listCol, animChan2, 1, th.Animation(motion.FastEffects), reduce)
 		}
 	} else {
 		if !ind.set {
@@ -337,6 +339,35 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 			ind.elastic.hasTarget = false
 			ind.alpha = animateValue(listCol, animChan2, 0, th.Animation(motion.FastEffects), reduce)
 		}
+	}
+	ind.lastShowBar = showBar
+
+	// Attach per-item Draw callbacks in one pass so with-bar mode fades each
+	// destination's SecondaryContainer capsule in place without clobbering the
+	// layout-sync check on the selected item.
+	for i, el := range itemEls {
+		if !el.Valid() {
+			continue
+		}
+		isSel := i == selIdx
+		pillCol := itemPillCols[i]
+		if !isSel && pillCol.A == 0 {
+			continue
+		}
+		el.Draw(func(p *ui.Painter, tr ui.Rect) {
+			if pillCol.A > 0 && tr.W > 0 && tr.H > 0 {
+				box, radius := navRailPillRect(tr, expandT, 0, rtl, cfg)
+				if box.W > 0 && box.H > 0 {
+					p.FillRadii(box, [4]float32{radius, radius, radius, radius}, pillCol)
+				}
+			}
+			if isSel && el.Valid() && ind.paintedListValid && tr.W > 0 && tr.H > 0 {
+				if absF32((tr.Y-ind.paintedListY)-ind.builtRelY) > 0.5 ||
+					absF32(tr.H-ind.builtItemH) > 0.5 {
+					srv.Invalidate()
+				}
+			}
+		})
 	}
 
 	indTop, indBottom := ind.elastic.span()
@@ -353,19 +384,29 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 		pillColor = cs.OnSurface.Alpha(float32(tokens.DisabledContainerOpacity) * indAlpha)
 		barColor = cs.OnSurface.Alpha(float32(tokens.DisabledContentOpacity) * indAlpha)
 	}
-	showBar := o.IndicatorStyle == NavigationRailIndicatorPillWithBar
 
-	// Paint the shared elastic worm pill (and optional leading accent bar)
-	// inside listCol.Draw so it tracks scroll offsets automatically, clips to
-	// the scroll viewport, paints beneath destination icons/labels/ripples, and
-	// stays safe on ElementTransition exit ghosts (!listCol.Valid()).
+	// Paint the shared elastic indicator inside listCol.Draw (whole capsule in
+	// NavigationRailIndicatorPill mode, or leading Primary accent bar in
+	// NavigationRailIndicatorPillWithBar mode) so it tracks scroll offsets,
+	// clips to the scroll viewport, and stays safe on ElementTransition ghosts.
 	listCol.Draw(func(p *ui.Painter, r ui.Rect) {
-		if !indReady || r.W <= 0 || r.H <= 0 {
+		if r.W <= 0 || r.H <= 0 {
 			return
 		}
 		if listCol.Valid() {
 			ind.paintedListY = r.Y
 			ind.paintedListValid = true
+		}
+		if !indReady {
+			return
+		}
+		if showBar {
+			barX := r.X + navRailAccentBarInset
+			if rtl {
+				barX = r.X + r.W - navRailAccentBarInset - float32(navRailAccentBarWidth)
+			}
+			paintVerticalAccentBar(p, barX, r.Y, indTop, indBottom, r.H, barColor)
+			return
 		}
 		refCell := ui.Rect{
 			X: r.X + padX,
@@ -391,16 +432,6 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 		radius := min(restRadius, box.H*0.5)
 		if box.W > 0 && box.H > 0 {
 			p.FillRadii(box, [4]float32{radius, radius, radius, radius}, pillColor)
-			if showBar && barColor.A > 0 {
-				barW := float32(navRailAccentBarWidth)
-				barH := clampF32(box.H*0.5, 14, 24)
-				barY := box.Y + (box.H-barH)/2
-				barX := r.X + navRailAccentBarInset
-				if rtl {
-					barX = r.X + r.W - navRailAccentBarInset - barW
-				}
-				p.Fill(ui.Rect{X: barX, Y: barY, W: barW, H: barH}, barColor, barW/2)
-			}
 		}
 	})
 
@@ -455,8 +486,9 @@ func navRailToggleButton(c *ui.Context, th *Theme, cs tokens.ColorScheme, expand
 
 // navRailDestination builds one destination of a NavigationRail. expand is the
 // spring's 0 (collapsed) to 1 (expanded) progress, shared by every destination
-// and the rail's width.
-func navRailDestination(c *ui.Context, th *Theme, cs tokens.ColorScheme, dest *NavigationDestination, i int, o NavigationRailOptions, expand, itemW float32, cfg navRailLayoutCfg) ui.Element {
+// and the rail's width. When showBar is true, it also returns the item's
+// in-place fading pill fill color.
+func navRailDestination(c *ui.Context, th *Theme, cs tokens.ColorScheme, dest *NavigationDestination, i int, o NavigationRailOptions, expand, itemW float32, cfg navRailLayoutCfg, showBar bool) (ui.Element, ui.Color) {
 	c.Key(navRailItemKey{i: i})
 	el := ui.ButtonBase(c).
 		DimDisabled(false).
@@ -549,7 +581,64 @@ func navRailDestination(c *ui.Context, th *Theme, cs tokens.ColorScheme, dest *N
 			return box, [4]float32{radius, radius, radius, radius}
 		},
 	})
-	return el
+	var pillCol ui.Color
+	if showBar {
+		pillCol = navRailItemPillColor(cs, selT, disabled)
+	}
+	return el, pillCol
+}
+
+// accentBarTargetSpan returns the resting vertical [top, bottom] interval for a
+// leading Primary accent bar centered on the visual pill span [pillTop, pillBottom].
+func accentBarTargetSpan(pillTop, pillBottom float32) (float32, float32) {
+	if !isFiniteF32(pillTop) {
+		pillTop = 0
+	}
+	if !isFiniteF32(pillBottom) || pillBottom < pillTop {
+		pillBottom = pillTop
+	}
+	h := pillBottom - pillTop
+	if h <= 0 {
+		return pillTop, pillTop
+	}
+	barH := min(h, clampF32(h*0.5, 16, 20))
+	center := (pillTop + pillBottom) * 0.5
+	half := barH * 0.5
+	return center - half, center + half
+}
+
+// paintVerticalAccentBar paints a rounded Primary accent bar over [indTop, indBottom]
+// clipped strictly to [0, listH] so elastic worm stretches across multiple rows
+// are never capped to a fixed resting height.
+func paintVerticalAccentBar(p *ui.Painter, barX, listY, indTop, indBottom, listH float32, barColor ui.Color) {
+	if barColor.A == 0 || listH <= 0 || !isFiniteF32(indTop) || !isFiniteF32(indBottom) {
+		return
+	}
+	if indBottom < indTop {
+		indTop, indBottom = indBottom, indTop
+	}
+	top := max(indTop, 0)
+	bottom := min(indBottom, listH)
+	if bottom <= top {
+		return
+	}
+	barW := float32(navRailAccentBarWidth)
+	p.Fill(ui.Rect{X: barX, Y: listY + top, W: barW, H: bottom - top}, barColor, barW/2)
+}
+
+func navRailItemPillColor(cs tokens.ColorScheme, selT float32, disabled bool) ui.Color {
+	t := clampF32(selT, 0, 1)
+	if t <= 0.001 {
+		return ui.Transparent
+	}
+	if disabled {
+		return cs.OnSurface.Alpha(float32(tokens.DisabledContainerOpacity) * t)
+	}
+	bg := cs.SecondaryContainer
+	if bg.A == 0 {
+		bg = cs.PrimaryContainer
+	}
+	return bg.Alpha(t)
 }
 
 // navRailPillRect returns the destination's pill within its full-cell box at

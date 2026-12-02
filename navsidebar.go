@@ -143,11 +143,13 @@ func (s *navSidebarState) handle(id string) *ui.Handle {
 // NavigationSidebar builds an adaptive desktop navigation sidebar that projects
 // a single NavGroup/NavItem model into:
 //   - Expanded tree navigation (ui.TreeBase with Arrow/Home/End/Left/Right and
-//     first-letter type-select, external IconDraw, Badges, ContextMenu, and a
-//     parent-tracked sliding selection indicator with leading accent bar),
-//   - Collapsed icon-only rail (56..64 DIP with PlainTooltips, shared vertical
-//     sliding indicator inheriting position across Tree <-> Rail switches, and
-//     smooth DefaultSpatial width spring), or
+//     first-letter type-select, external IconDraw, Badges, ContextMenu, in-place
+//     FastEffects row capsules, and a parent-tracked elastic Primary leading
+//     accent bar),
+//   - Collapsed icon-only rail (56..64 DIP with PlainTooltips, in-place
+//     FastEffects icon capsules, elastic Primary accent bar inheriting its
+//     vertical span across Tree <-> Rail switches, and smooth DefaultSpatial
+//     width spring), or
 //   - Compact bottom bar + overflow menu when placed inside AppShell at
 //     WindowCompact (omitting desktop Header and Footer slots).
 //
@@ -328,6 +330,19 @@ func sidebarItemKey(it *NavItem, gi, ii int) string {
 	return fmt.Sprintf("__item_%d_%d", gi, ii)
 }
 
+func (ind *navSidebarIndState) syncBounds(srv ui.Services, el ui.Element, tr ui.Rect) {
+	if !el.Valid() || !ind.paintedListValid || tr.W <= 0 || tr.H <= 0 {
+		return
+	}
+	if ind.needsInitialSnap || ind.pendingCarry || ind.needsMeasureSync ||
+		absF32((tr.Y-ind.paintedListY)-ind.builtRelY) > 0.5 ||
+		absF32((tr.X-ind.paintedListX)-ind.builtRelX) > 0.5 ||
+		absF32(tr.H-ind.builtItemH) > 0.5 ||
+		absF32(tr.W-ind.builtItemW) > 0.5 {
+		srv.Invalidate()
+	}
+}
+
 func stepSidebarIndicator(
 	c *ui.Context,
 	th *Theme,
@@ -341,6 +356,7 @@ func stepSidebarIndicator(
 	railCfg *navRailLayoutCfg,
 	rtl bool,
 	reduce bool,
+	attachSelDraw bool,
 ) (*navSidebarIndState, float32, bool) {
 	if !host.Valid() {
 		return nil, 0, false
@@ -369,11 +385,12 @@ func stepSidebarIndicator(
 			H: selBox.H,
 		}
 	}
-	targetTop, targetBottom := target.Y, target.Y+target.H
+	pillTop, pillBottom := target.Y, target.Y+target.H
 	if railCfg != nil {
 		pillBox, _ := navRailPillRect(target, 0, 0, rtl, *railCfg)
-		targetTop, targetBottom = pillBox.Y, pillBox.Y+pillBox.H
+		pillTop, pillBottom = pillBox.Y, pillBox.Y+pillBox.H
 	}
+	targetTop, targetBottom := accentBarTargetSpan(pillTop, pillBottom)
 
 	hasCarry := st != nil && st.carry.valid && st.carry.proj != proj &&
 		(st.carry.proj == navSidebarProjTree || st.carry.proj == navSidebarProjRail)
@@ -496,19 +513,10 @@ func stepSidebarIndicator(
 		}
 	}
 
-	if hasSel && selEl.Valid() {
+	if attachSelDraw && hasSel && selEl.Valid() {
 		srv := c.Services()
 		selEl.Draw(func(_ *ui.Painter, tr ui.Rect) {
-			if !selEl.Valid() || !ind.paintedListValid || tr.W <= 0 || tr.H <= 0 {
-				return
-			}
-			if ind.needsInitialSnap || ind.pendingCarry || ind.needsMeasureSync ||
-				absF32((tr.Y-ind.paintedListY)-ind.builtRelY) > 0.5 ||
-				absF32((tr.X-ind.paintedListX)-ind.builtRelX) > 0.5 ||
-				absF32(tr.H-ind.builtItemH) > 0.5 ||
-				absF32(tr.W-ind.builtItemW) > 0.5 {
-				srv.Invalidate()
-			}
+			ind.syncBounds(srv, selEl, tr)
 		})
 	}
 
@@ -711,20 +719,15 @@ func buildSidebarTreeProjection(
 		W: max(0, sidebarW-16),
 		H: itemH,
 	}
-	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjTree, tree.Root, selRow, hasSel, fallback, nil, rtl, reduce)
+	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjTree, tree.Root, selRow, hasSel, fallback, nil, rtl, reduce, true)
 	if ind == nil {
 		return
 	}
-	selBg := cs.SecondaryContainer
-	if selBg.A == 0 {
-		selBg = cs.PrimaryContainer
-	}
-	pillColor := selBg.Alpha(indAlpha)
 	barColor := cs.Primary.Alpha(indAlpha)
 	indLo, indHi := ind.elastic.span()
-	indX, indW := ind.x, ind.w
+	indX := ind.x
 	srv := c.Services()
-	tree.Root.Draw(func(p *ui.Painter, r ui.Rect) {
+	tree.Root.Draw(func(_ *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
 			return
 		}
@@ -736,37 +739,19 @@ func buildSidebarTreeProjection(
 				srv.Invalidate()
 			}
 		}
-		if !indReady {
+	})
+	// Paint the elastic Primary accent bar in DrawOver so it renders cleanly
+	// over each row's in-place SecondaryContainer background capsule (inside the
+	// 10 DIP start padding, clear of icons and labels) and stays Ghost-safe.
+	tree.Root.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if !indReady || r.W <= 0 || r.H <= 0 {
 			return
 		}
-		top := max(indLo, 0)
-		bottom := min(indHi, r.H)
-		if bottom <= top {
-			return
+		barX := r.X + indX + 2
+		if rtl {
+			barX = r.X + r.W - indX - 2 - float32(navRailAccentBarWidth)
 		}
-		box := ui.Rect{
-			X: r.X + indX,
-			Y: r.Y + top,
-			W: indW,
-			H: bottom - top,
-		}
-		if box.W <= 0 || box.H <= 0 {
-			return
-		}
-		rad := min(itemRadius, box.H*0.5)
-		if pillColor.A > 0 {
-			p.FillRadii(box, [4]float32{rad, rad, rad, rad}, pillColor)
-		}
-		if barColor.A > 0 {
-			barW := float32(navRailAccentBarWidth)
-			barH := clampF32(box.H*0.5, 12, 20)
-			barY := box.Y + (box.H-barH)/2
-			barX := box.X + 2
-			if rtl {
-				barX = box.X + box.W - 2 - barW
-			}
-			p.Fill(ui.Rect{X: barX, Y: barY, W: barW, H: barH}, barColor, barW/2)
-		}
+		paintVerticalAccentBar(p, barX, r.Y, indLo, indHi, r.H, barColor)
 	})
 }
 
@@ -817,6 +802,9 @@ func buildSidebarTreeItem(
 		TextColor(ink).
 		Label(it.Label).
 		AccessSelected(isSel)
+	if pillCol := navRailItemPillColor(cs, selT, false); pillCol.A > 0 {
+		item.Row.Background(pillCol)
+	}
 	if it.Badge != "" {
 		item.Row.Description(it.Badge)
 	}
@@ -914,6 +902,7 @@ func buildSidebarRailProjection(
 
 	var listCol ui.Element
 	itemEls := make([]ui.Element, len(entries))
+	itemPillCols := make([]ui.Color, len(entries))
 
 	ui.Column(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		ui.Scroll(c.Key(navSidebarScrollKey{})).Fill().Children(func() {
@@ -946,6 +935,7 @@ func buildSidebarRailProjection(
 						el.Focus()
 					}
 					selT := clampF32(animateEffect(c, el, th, animChan0, boolFloat(isSel), motion.FastEffects), 0, 1)
+					itemPillCols[i] = navRailItemPillColor(cs, selT, el.IsDisabled())
 					iconInk := cs.OnSurfaceVariant.MixOklab(cs.OnSecondaryContainer, selT)
 					el.Children(func() {
 						dest := NavigationDestination{
@@ -1002,14 +992,34 @@ func buildSidebarRailProjection(
 		W: max(0, sidebarW-2*padX),
 		H: itemH,
 	}
-	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjRail, listCol, selEl, hasSel, fallback, &cfg, rtl, reduce)
+	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjRail, listCol, selEl, hasSel, fallback, &cfg, rtl, reduce, false)
 	if ind == nil {
 		return
 	}
-	pillColor := cs.SecondaryContainer.Alpha(indAlpha)
 	barColor := cs.Primary.Alpha(indAlpha)
 	indLo, indHi := ind.elastic.span()
 	srv := c.Services()
+	for i, el := range itemEls {
+		if !el.Valid() {
+			continue
+		}
+		isSel := i == selIdx
+		pillCol := itemPillCols[i]
+		if !isSel && pillCol.A == 0 {
+			continue
+		}
+		el.Draw(func(p *ui.Painter, tr ui.Rect) {
+			if pillCol.A > 0 && tr.W > 0 && tr.H > 0 {
+				box, radius := navRailPillRect(tr, 0, 0, rtl, cfg)
+				if box.W > 0 && box.H > 0 {
+					p.FillRadii(box, [4]float32{radius, radius, radius, radius}, pillCol)
+				}
+			}
+			if isSel {
+				ind.syncBounds(srv, el, tr)
+			}
+		})
+	}
 	listCol.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
 			return
@@ -1025,41 +1035,11 @@ func buildSidebarRailProjection(
 		if !indReady {
 			return
 		}
-		refCell := ui.Rect{
-			X: r.X + padX,
-			Y: r.Y,
-			W: max(0, r.W-2*padX),
-			H: itemH,
+		barX := r.X + navRailAccentBarInset
+		if rtl {
+			barX = r.X + r.W - navRailAccentBarInset - float32(navRailAccentBarWidth)
 		}
-		if refCell.W <= 0 {
-			return
-		}
-		refBox, restRadius := navRailPillRect(refCell, 0, 0, rtl, cfg)
-		top := max(indLo, 0)
-		bottom := min(indHi, r.H)
-		if bottom <= top {
-			return
-		}
-		box := ui.Rect{
-			X: refBox.X,
-			Y: r.Y + top,
-			W: refBox.W,
-			H: bottom - top,
-		}
-		radius := min(restRadius, box.H*0.5)
-		if box.W > 0 && box.H > 0 {
-			p.FillRadii(box, [4]float32{radius, radius, radius, radius}, pillColor)
-			if barColor.A > 0 {
-				barW := float32(navRailAccentBarWidth)
-				barH := clampF32(box.H*0.5, 14, 24)
-				barY := box.Y + (box.H-barH)/2
-				barX := r.X + navRailAccentBarInset
-				if rtl {
-					barX = r.X + r.W - navRailAccentBarInset - barW
-				}
-				p.Fill(ui.Rect{X: barX, Y: barY, W: barW, H: barH}, barColor, barW/2)
-			}
-		}
+		paintVerticalAccentBar(p, barX, r.Y, indLo, indHi, r.H, barColor)
 	})
 }
 

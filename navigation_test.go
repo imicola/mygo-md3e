@@ -1288,12 +1288,15 @@ func TestNavigationRailSlidingIndicatorAndAccentBar(t *testing.T) {
 	if b0Count == 0 {
 		t.Fatal("LTR NavigationRailIndicatorPillWithBar did not paint leading Primary accent bar")
 	}
+	barRestH := float32(b0Max - b0Min + 1)
 	if _, _, rightCount := verticalColorSpan(barTT.Image(), rightStripX0, rightStripX1, 0, 360, cs.Primary, 16); rightCount != 0 {
 		t.Fatalf("LTR accent bar leaked %d pixels onto right edge", rightCount)
 	}
 	barStartY := float32(b0Min+b0Max) / 2
+	expSearch := tabInfo(t, barTT, "Search")
 	expSettings := tabInfo(t, barTT, "Settings")
 	barTargetY := expSettings.Bounds.Y + expSettings.Bounds.H/2
+	pillProbeX0, pillProbeX1 := int(expSearch.Bounds.X+16), int(expSearch.Bounds.X+36)
 
 	expSel = 3
 	barTT.Frame()
@@ -1302,17 +1305,23 @@ func TestNavigationRailSlidingIndicatorAndAccentBar(t *testing.T) {
 	if bMidCount == 0 {
 		t.Fatal("mid-flight leading accent bar missing during vertical slide")
 	}
+	if float32(bMidMax-bMidMin+1) <= barRestH*1.4 {
+		t.Fatalf("expanded NavigationRail accent bar mid-flight height = %d, want > %.1f (1.4x rest %.1f)", bMidMax-bMidMin+1, barRestH*1.4, barRestH)
+	}
 	barMidY := float32(bMidMin+bMidMax) / 2
 	if !(barMidY > barStartY+10 && barMidY < barTargetY-10) {
 		t.Fatalf("accent bar mid-flight center Y = %.1f, want strictly between %.1f and %.1f", barMidY, barStartY, barTargetY)
+	}
+	if _, _, smear := verticalColorSpan(barTT.Image(), pillProbeX0, pillProbeX1, int(expSearch.Bounds.Y), int(expSearch.Bounds.Y+expSearch.Bounds.H), cs.SecondaryContainer, 14); smear != 0 {
+		t.Fatalf("NavigationRailIndicatorPillWithBar smeared %d SecondaryContainer pixels over intermediate Search row", smear)
 	}
 	barTT.Advance(time.Second)
 	if barTT.FramePending() {
 		t.Fatal("expanded NavigationRail with accent bar kept requesting frames after settle")
 	}
 	bEndMin, bEndMax, bEndCount := verticalColorSpan(barTT.Image(), leftStripX0, leftStripX1, 0, 360, cs.Primary, 16)
-	if bEndCount == 0 || absF32(float32(bEndMin+bEndMax)/2-barTargetY) > 2.5 {
-		t.Fatalf("settled LTR accent bar center Y = %.1f (count=%d), want %.1f", float32(bEndMin+bEndMax)/2, bEndCount, barTargetY)
+	if bEndCount == 0 || absF32(float32(bEndMin+bEndMax)/2-barTargetY) > 2.5 || absF32(float32(bEndMax-bEndMin+1)-barRestH) > 2.5 {
+		t.Fatalf("settled LTR accent bar span=[%d,%d] (count=%d), want center %.1f and height ~%.1f", bEndMin, bEndMax, bEndCount, barTargetY, barRestH)
 	}
 
 	// Switch to RTL: accent bar must mirror to the right edge and slide back cleanly.
@@ -1456,8 +1465,9 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 	th := ThemeFromSeed(DefaultSeedColor)
 	cs := th.Colors
 
-	// 1. NavigationRail (collapsed): forward & backward elastic worm stretch (>1.4x rest height),
-	// mid-flight reversal, RTL mirroring, and ReduceMotion zero-frame snap.
+	// 1a. NavigationRail (NavigationRailIndicatorPill, no bar): preserves full-pill
+	// forward & backward elastic worm stretch (>1.4x rest height), mid-flight
+	// reversal, RTL mirroring, and ReduceMotion zero-frame snap.
 	dests := []NavigationDestination{
 		{Label: "Home", Icon: mdicon.Add.Draw},
 		{Label: "Search", Icon: mdicon.Search.Draw},
@@ -1469,7 +1479,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 		ui.Row(c).FillHeight().Children(func() {
 			NavigationRail(c, dests, NavigationRailOptions{
 				Selected:       &sel,
-				IndicatorStyle: NavigationRailIndicatorPillWithBar,
+				IndicatorStyle: NavigationRailIndicatorPill,
 				Label:          "WormRail",
 			})
 		})
@@ -1527,7 +1537,7 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 		t.Fatal("interrupted NavigationRail worm reversal did not settle")
 	}
 
-	// RTL NavigationRail worm works identically with mirrored Primary accent bar.
+	// RTL NavigationRail pill worm works identically.
 	tt.SetDirection(ui.RightToLeft)
 	tt.Frame()
 	rtlNav, _ := tt.AccessByRole(ui.RoleNavigation, "WormRail")
@@ -1558,7 +1568,106 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 		t.Fatalf("ReduceMotion NavigationRail snapped pill height = %d, want ~%.1f", redMax-redMin+1, rtlRestH)
 	}
 
-	// 2. NavigationSidebar (Tree and Rail projections): bidirectional elastic worm stretch.
+	// 1b. NavigationRail (NavigationRailIndicatorPillWithBar): leading Primary
+	// accent bar stretches elastically across rows (>1.5x resting height) while
+	// each item's SecondaryContainer capsule fades cleanly in place.
+	barSel := 0
+	barTT := navigationCanvas(th, 320, 360, func(c *ui.Context) {
+		ui.Row(c).FillHeight().Children(func() {
+			NavigationRail(c, dests, NavigationRailOptions{
+				Selected:       &barSel,
+				IndicatorStyle: NavigationRailIndicatorPillWithBar,
+				Label:          "WormBarRail",
+			})
+		})
+	})
+	barNav, _ := barTT.AccessByRole(ui.RoleNavigation, "WormBarRail")
+	barLeftX0, barLeftX1 := int(barNav.Bounds.X+3), int(barNav.Bounds.X+9)
+	bRestMin, bRestMax, bRestCnt := verticalColorSpan(barTT.Image(), barLeftX0, barLeftX1, 0, 360, cs.Primary, 16)
+	if bRestCnt == 0 {
+		t.Fatal("initial NavigationRailIndicatorPillWithBar accent bar missing")
+	}
+	barRestH := float32(bRestMax - bRestMin + 1)
+	if barRestH < 14 || barRestH > 20 {
+		t.Fatalf("collapsed NavigationRail resting Primary bar height = %.1f, want [14, 20]", barRestH)
+	}
+	searchTab := tabInfo(t, barTT, "Search")
+	barPillX0, barPillX1 := int(searchTab.Bounds.X+4), int(searchTab.Bounds.X+16)
+
+	// Forward 0 -> 3: Primary bar stretches across intervening rows, no SecondaryContainer smear.
+	barSel = 3
+	barTT.Frame()
+	barTT.Advance(52 * time.Millisecond)
+	bfMin, bfMax, bfCnt := verticalColorSpan(barTT.Image(), barLeftX0, barLeftX1, 0, 360, cs.Primary, 16)
+	if bfCnt == 0 || float32(bfMax-bfMin+1) <= barRestH*1.5 {
+		t.Fatalf("NavigationRailIndicatorPillWithBar forward bar height = %d (cnt=%d), want > %.1f", bfMax-bfMin+1, bfCnt, barRestH*1.5)
+	}
+	if _, _, smear := verticalColorSpan(barTT.Image(), barPillX0, barPillX1, int(searchTab.Bounds.Y), int(searchTab.Bounds.Y+searchTab.Bounds.H), cs.SecondaryContainer, 14); smear != 0 {
+		t.Fatalf("NavigationRailIndicatorPillWithBar smeared %d SecondaryContainer pixels onto intermediate Search tab", smear)
+	}
+	barTT.Advance(time.Second)
+	if barTT.FramePending() {
+		t.Fatal("NavigationRailIndicatorPillWithBar forward worm did not settle")
+	}
+	bsMin, bsMax, _ := verticalColorSpan(barTT.Image(), barLeftX0, barLeftX1, 0, 360, cs.Primary, 16)
+	if absF32(float32(bsMax-bsMin+1)-barRestH) > 2.5 {
+		t.Fatalf("settled NavigationRailIndicatorPillWithBar bar height = %d, want ~%.1f", bsMax-bsMin+1, barRestH)
+	}
+
+	// Backward 3 -> 0: leading top edge stretches upward, then settles back to resting height.
+	barSel = 0
+	barTT.Frame()
+	barTT.Advance(52 * time.Millisecond)
+	bbMin, bbMax, bbCnt := verticalColorSpan(barTT.Image(), barLeftX0, barLeftX1, 0, 360, cs.Primary, 16)
+	if bbCnt == 0 || float32(bbMax-bbMin+1) <= barRestH*1.5 {
+		t.Fatalf("NavigationRailIndicatorPillWithBar backward bar height = %d (cnt=%d), want > %.1f", bbMax-bbMin+1, bbCnt, barRestH*1.5)
+	}
+
+	// Consecutive multi-row jump 0 -> 1 -> 3 mid-flight converges cleanly.
+	barSel = 1
+	barTT.Frame()
+	barTT.Advance(24 * time.Millisecond)
+	barSel = 3
+	barTT.Frame()
+	barTT.Advance(48 * time.Millisecond)
+	bcMin, bcMax, bcCnt := verticalColorSpan(barTT.Image(), barLeftX0, barLeftX1, 0, 360, cs.Primary, 16)
+	if bcCnt == 0 || float32(bcMax-bcMin+1) <= barRestH*1.4 {
+		t.Fatalf("consecutive jump bar height = %d (cnt=%d), want stretch > %.1f", bcMax-bcMin+1, bcCnt, barRestH*1.4)
+	}
+	barTT.Advance(time.Second)
+	if barTT.FramePending() {
+		t.Fatal("consecutive NavigationRailIndicatorPillWithBar jump did not settle")
+	}
+
+	// RTL & ReduceMotion on NavigationRailIndicatorPillWithBar.
+	barTT.SetDirection(ui.RightToLeft)
+	barTT.Frame()
+	barRtlNav, _ := barTT.AccessByRole(ui.RoleNavigation, "WormBarRail")
+	barRtlX0, barRtlX1 := int(barRtlNav.Bounds.X+barRtlNav.Bounds.W-9), int(barRtlNav.Bounds.X+barRtlNav.Bounds.W-3)
+	barSel = 0
+	barTT.Frame()
+	barTT.Advance(52 * time.Millisecond)
+	brMin, brMax, brCnt := verticalColorSpan(barTT.Image(), barRtlX0, barRtlX1, 0, 360, cs.Primary, 16)
+	if brCnt == 0 || float32(brMax-brMin+1) <= barRestH*1.5 {
+		t.Fatalf("RTL NavigationRailIndicatorPillWithBar stretch height = %d (cnt=%d), want > %.1f", brMax-brMin+1, brCnt, barRestH*1.5)
+	}
+	barTT.Advance(time.Second)
+	if barTT.FramePending() {
+		t.Fatal("RTL NavigationRailIndicatorPillWithBar did not settle")
+	}
+	barTT.SetPreferences(ui.Preferences{ReduceMotion: true})
+	barSel = 3
+	barTT.Frame()
+	if barTT.FramePending() {
+		t.Fatal("ReduceMotion NavigationRailIndicatorPillWithBar left pending frames")
+	}
+	brmMin, brmMax, brmCnt := verticalColorSpan(barTT.Image(), barRtlX0, barRtlX1, 0, 360, cs.Primary, 16)
+	if brmCnt == 0 || absF32(float32(brmMax-brmMin+1)-barRestH) > 2.5 {
+		t.Fatalf("ReduceMotion NavigationRailIndicatorPillWithBar bar span=[%d,%d] (cnt=%d), want height ~%.1f", brmMin, brmMax, brmCnt, barRestH)
+	}
+
+	// 2. NavigationSidebar (Tree and Rail projections): Primary accent bar stretches
+	// elastically across rows in both directions while SecondaryContainer fades in place.
 	sbSelected := "home"
 	sbExpanded := true
 	groups := []NavGroup{
@@ -1583,48 +1692,110 @@ func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
 		})
 	})
 	homeTree := sidebarItemInfo(t, sbTT, "Home", ui.RoleTreeItem)
-	sbX0, sbX1 := int(homeTree.Bounds.X+homeTree.Bounds.W-24), int(homeTree.Bounds.X+homeTree.Bounds.W-10)
-	sb0Min, sb0Max, _ := verticalColorSpan(sbTT.Image(), sbX0, sbX1, 0, 320, cs.SecondaryContainer, 14)
+	searchTree := sidebarItemInfo(t, sbTT, "Search", ui.RoleTreeItem)
+	sbBarX0, sbBarX1 := int(homeTree.Bounds.X+1), int(homeTree.Bounds.X+7)
+	sbPillX0, sbPillX1 := int(homeTree.Bounds.X+homeTree.Bounds.W-24), int(homeTree.Bounds.X+homeTree.Bounds.W-10)
+	sb0Min, sb0Max, sb0Cnt := verticalColorSpan(sbTT.Image(), sbBarX0, sbBarX1, 0, 320, cs.Primary, 16)
+	if sb0Cnt == 0 {
+		t.Fatal("initial NavigationSidebar Tree Primary bar missing")
+	}
 	sbRestH := float32(sb0Max - sb0Min + 1)
 
 	sbSelected = "alerts"
 	sbTT.Frame()
 	sbTT.Advance(48 * time.Millisecond)
-	stMin, stMax, stCnt := verticalColorSpan(sbTT.Image(), sbX0, sbX1, 0, 320, cs.SecondaryContainer, 14)
-	if stCnt == 0 || float32(stMax-stMin+1) <= sbRestH*1.35 {
-		t.Fatalf("NavigationSidebar Tree forward worm height = %d (cnt=%d), want > %.1f", stMax-stMin+1, stCnt, sbRestH*1.35)
+	stMin, stMax, stCnt := verticalColorSpan(sbTT.Image(), sbBarX0, sbBarX1, 0, 320, cs.Primary, 16)
+	if stCnt == 0 || float32(stMax-stMin+1) <= sbRestH*1.5 {
+		t.Fatalf("NavigationSidebar Tree forward Primary bar height = %d (cnt=%d), want > %.1f", stMax-stMin+1, stCnt, sbRestH*1.5)
+	}
+	if _, _, smear := verticalColorSpan(sbTT.Image(), sbPillX0, sbPillX1, int(searchTree.Bounds.Y), int(searchTree.Bounds.Y+searchTree.Bounds.H), cs.SecondaryContainer, 14); smear != 0 {
+		t.Fatalf("NavigationSidebar Tree smeared %d SecondaryContainer pixels onto intermediate Search row", smear)
 	}
 	sbTT.Advance(time.Second)
 	if sbTT.FramePending() {
 		t.Fatal("NavigationSidebar Tree worm did not settle")
 	}
+	sbSetMin, sbSetMax, _ := verticalColorSpan(sbTT.Image(), sbBarX0, sbBarX1, 0, 320, cs.Primary, 16)
+	if absF32(float32(sbSetMax-sbSetMin+1)-sbRestH) > 2.5 {
+		t.Fatalf("settled NavigationSidebar Tree Primary bar height = %d, want ~%.1f", sbSetMax-sbSetMin+1, sbRestH)
+	}
 
 	sbSelected = "home"
 	sbTT.Frame()
 	sbTT.Advance(48 * time.Millisecond)
-	srMin, srMax, srCnt := verticalColorSpan(sbTT.Image(), sbX0, sbX1, 0, 320, cs.SecondaryContainer, 14)
-	if srCnt == 0 || float32(srMax-srMin+1) <= sbRestH*1.35 {
-		t.Fatalf("NavigationSidebar Tree backward worm height = %d (cnt=%d), want > %.1f", srMax-srMin+1, srCnt, sbRestH*1.35)
+	srMin, srMax, srCnt := verticalColorSpan(sbTT.Image(), sbBarX0, sbBarX1, 0, 320, cs.Primary, 16)
+	if srCnt == 0 || float32(srMax-srMin+1) <= sbRestH*1.5 {
+		t.Fatalf("NavigationSidebar Tree backward Primary bar height = %d (cnt=%d), want > %.1f", srMax-srMin+1, srCnt, sbRestH*1.5)
 	}
 	sbTT.Advance(time.Second)
 
-	// Switch to Rail projection and verify forward worm stretch there too.
+	// Switch to Rail projection and verify bidirectional Primary accent bar stretch & RTL & ReduceMotion.
 	sbExpanded = false
 	sbTT.Frame()
 	sbTT.Advance(time.Second)
+	sbRailNav, _ := sbTT.AccessByRole(ui.RoleNavigation, "WormSidebar")
 	homeRail := sidebarItemInfo(t, sbTT, "Home", ui.RoleTab)
-	sbrX0, sbrX1 := int(homeRail.Bounds.X+12), int(homeRail.Bounds.X+36)
-	sbr0Min, sbr0Max, _ := verticalColorSpan(sbTT.Image(), sbrX0, sbrX1, 0, 320, cs.SecondaryContainer, 14)
+	searchRail := sidebarItemInfo(t, sbTT, "Search", ui.RoleTab)
+	sbrBarX0, sbrBarX1 := int(sbRailNav.Bounds.X+3), int(sbRailNav.Bounds.X+8)
+	sbrPillX0, sbrPillX1 := int(homeRail.Bounds.X+12), int(homeRail.Bounds.X+36)
+	sbr0Min, sbr0Max, sbr0Cnt := verticalColorSpan(sbTT.Image(), sbrBarX0, sbrBarX1, 0, 320, cs.Primary, 16)
+	if sbr0Cnt == 0 {
+		t.Fatal("initial NavigationSidebar Rail Primary bar missing")
+	}
 	sbrRestH := float32(sbr0Max - sbr0Min + 1)
 	sbSelected = "alerts"
 	sbTT.Frame()
 	sbTT.Advance(48 * time.Millisecond)
-	sbrMidMin, sbrMidMax, sbrMidCnt := verticalColorSpan(sbTT.Image(), sbrX0, sbrX1, 0, 320, cs.SecondaryContainer, 14)
-	if sbrMidCnt == 0 || float32(sbrMidMax-sbrMidMin+1) <= sbrRestH*1.35 {
-		t.Fatalf("NavigationSidebar Rail worm height = %d (cnt=%d), want > %.1f", sbrMidMax-sbrMidMin+1, sbrMidCnt, sbrRestH*1.35)
+	sbrMidMin, sbrMidMax, sbrMidCnt := verticalColorSpan(sbTT.Image(), sbrBarX0, sbrBarX1, 0, 320, cs.Primary, 16)
+	if sbrMidCnt == 0 || float32(sbrMidMax-sbrMidMin+1) <= sbrRestH*1.5 {
+		t.Fatalf("NavigationSidebar Rail forward Primary bar height = %d (cnt=%d), want > %.1f", sbrMidMax-sbrMidMin+1, sbrMidCnt, sbrRestH*1.5)
+	}
+	if _, _, smear := verticalColorSpan(sbTT.Image(), sbrPillX0, sbrPillX1, int(searchRail.Bounds.Y), int(searchRail.Bounds.Y+searchRail.Bounds.H), cs.SecondaryContainer, 14); smear != 0 {
+		t.Fatalf("NavigationSidebar Rail smeared %d SecondaryContainer pixels onto intermediate Search icon", smear)
 	}
 	sbTT.Advance(time.Second)
 	if sbTT.FramePending() {
 		t.Fatal("NavigationSidebar Rail worm did not settle")
+	}
+	sbrSetMin, sbrSetMax, _ := verticalColorSpan(sbTT.Image(), sbrBarX0, sbrBarX1, 0, 320, cs.Primary, 16)
+	if absF32(float32(sbrSetMax-sbrSetMin+1)-sbrRestH) > 2.5 {
+		t.Fatalf("settled NavigationSidebar Rail Primary bar height = %d, want ~%.1f", sbrSetMax-sbrSetMin+1, sbrRestH)
+	}
+
+	// Backward in Rail projection & RTL Rail stretch.
+	sbSelected = "home"
+	sbTT.Frame()
+	sbTT.Advance(48 * time.Millisecond)
+	sbrRevMin, sbrRevMax, sbrRevCnt := verticalColorSpan(sbTT.Image(), sbrBarX0, sbrBarX1, 0, 320, cs.Primary, 16)
+	if sbrRevCnt == 0 || float32(sbrRevMax-sbrRevMin+1) <= sbrRestH*1.5 {
+		t.Fatalf("NavigationSidebar Rail backward Primary bar height = %d (cnt=%d), want > %.1f", sbrRevMax-sbrRevMin+1, sbrRevCnt, sbrRestH*1.5)
+	}
+	sbTT.Advance(time.Second)
+
+	sbTT.SetDirection(ui.RightToLeft)
+	sbTT.Frame()
+	sbrRtlNav, _ := sbTT.AccessByRole(ui.RoleNavigation, "WormSidebar")
+	sbrRtlX0, sbrRtlX1 := int(sbrRtlNav.Bounds.X+sbrRtlNav.Bounds.W-8), int(sbrRtlNav.Bounds.X+sbrRtlNav.Bounds.W-3)
+	sbSelected = "alerts"
+	sbTT.Frame()
+	sbTT.Advance(48 * time.Millisecond)
+	sbrRtlMin, sbrRtlMax, sbrRtlCnt := verticalColorSpan(sbTT.Image(), sbrRtlX0, sbrRtlX1, 0, 320, cs.Primary, 16)
+	if sbrRtlCnt == 0 || float32(sbrRtlMax-sbrRtlMin+1) <= sbrRestH*1.5 {
+		t.Fatalf("RTL NavigationSidebar Rail Primary bar height = %d (cnt=%d), want > %.1f", sbrRtlMax-sbrRtlMin+1, sbrRtlCnt, sbrRestH*1.5)
+	}
+	sbTT.Advance(time.Second)
+	if sbTT.FramePending() {
+		t.Fatal("RTL NavigationSidebar Rail did not settle")
+	}
+
+	sbTT.SetPreferences(ui.Preferences{ReduceMotion: true})
+	sbSelected = "home"
+	sbTT.Frame()
+	if sbTT.FramePending() {
+		t.Fatal("ReduceMotion NavigationSidebar Rail left pending frames")
+	}
+	sbrRmMin, sbrRmMax, sbrRmCnt := verticalColorSpan(sbTT.Image(), sbrRtlX0, sbrRtlX1, 0, 320, cs.Primary, 16)
+	if sbrRmCnt == 0 || absF32(float32(sbrRmMax-sbrRmMin+1)-sbrRestH) > 2.5 {
+		t.Fatalf("ReduceMotion NavigationSidebar Rail Primary bar span=[%d,%d] (cnt=%d), want height ~%.1f", sbrRmMin, sbrRmMax, sbrRmCnt, sbrRestH)
 	}
 }

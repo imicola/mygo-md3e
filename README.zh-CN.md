@@ -162,7 +162,7 @@ func main() {
 ├── shell.go           # 桌面标题栏 WindowTitleBar 与 WindowController
 ├── appshell.go        # AppShell（与 AdaptiveScaffold 共享 Grid 布局内核、SetZoom 与 Vibrancy 回退）
 ├── adaptive.go        # WindowSizeClass、AdaptiveScaffold、ListDetailPane、SupportingPane、BentoGrid/BentoSpan
-├── navsidebar.go      # NavigationSidebar（TreeBase 展开树 / 图标 Rail / Compact 底栏三态投影、粘性 Header/Footer 与跨投影滑动指示器）
+├── navsidebar.go      # NavigationSidebar（TreeBase 展开树 / 图标 Rail / Compact 底栏三态投影、粘性 Header/Footer 与弹性导引竖条跨投影继承）
 ├── actiontoolbar.go   # ActionToolbar（桥接 ui.Toolbar 具名按钮、roving focus 与溢出菜单）
 ├── statusbar.go       # StatusBar（桌面状态栏与离散 RoleStatus 播报边界）
 ├── routerview.go      # RouterView、HistoryButtons 与 Link（对齐 ui.Router 路由与历史导航）

@@ -162,7 +162,7 @@ Key conventions:
 ├── shell.go           # Desktop WindowTitleBar & WindowController
 ├── appshell.go        # AppShell (shared Grid shell layout core, SetZoom, Vibrancy fallback)
 ├── adaptive.go        # WindowSizeClass, AdaptiveScaffold, ListDetailPane, SupportingPane, BentoGrid/BentoSpan
-├── navsidebar.go      # NavigationSidebar (TreeBase expanded / IconOnly rail / Compact bottom bar + Header/Footer + shared sliding indicator)
+├── navsidebar.go      # NavigationSidebar (TreeBase expanded / IconOnly rail / Compact bottom bar + Header/Footer + elastic vertical accent bar)
 ├── actiontoolbar.go   # ActionToolbar (ui.Toolbar roving focus & overflow menu)
 ├── statusbar.go       # StatusBar (desktop bottom bar with discrete RoleStatus announcements)
 ├── routerview.go      # RouterView, HistoryButtons & Link (ui.Router bridge)

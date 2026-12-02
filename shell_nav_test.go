@@ -790,17 +790,27 @@ func TestNavigationSidebarHeaderTreeIndicatorAndProjectionCarry(t *testing.T) {
 
 	probeX0 := int(alertsInfo.Bounds.X + 20)
 	probeX1 := int(alertsInfo.Bounds.X + 40)
+	barX0 := int(alertsInfo.Bounds.X + 1)
+	barX1 := int(alertsInfo.Bounds.X + 7)
 	_, _, a0Cnt := verticalColorSpan(tt.Image(), probeX0, probeX1, int(alertsInfo.Bounds.Y), int(alertsInfo.Bounds.Y+alertsInfo.Bounds.H), cs.SecondaryContainer, 14)
 	if a0Cnt == 0 {
 		t.Fatal("initial Tree pill did not paint on selected Alerts row")
 	}
-	if _, _, barCnt := verticalColorSpan(tt.Image(), int(alertsInfo.Bounds.X+1), int(alertsInfo.Bounds.X+7), int(alertsInfo.Bounds.Y), int(alertsInfo.Bounds.Y+alertsInfo.Bounds.H), cs.Primary, 16); barCnt == 0 {
+	bar0Min, bar0Max, bar0Cnt := verticalColorSpan(tt.Image(), barX0, barX1, int(alertsInfo.Bounds.Y), int(alertsInfo.Bounds.Y+alertsInfo.Bounds.H), cs.Primary, 16)
+	if bar0Cnt == 0 {
 		t.Fatal("initial Tree leading Primary accent bar did not paint on Alerts row")
 	}
+	barRestH := float32(bar0Max - bar0Min + 1)
+	if barRestH < 15 || barRestH > 21 {
+		t.Fatalf("initial Tree resting Primary bar height = %.1f, want within [15, 21]", barRestH)
+	}
 
-	// 2. Switching destination in Tree ("alerts" -> "home") slides shared pill smoothly across groups.
+	// 2. Switching destination in Tree ("alerts" -> "home") stretches the leading
+	// Primary accent bar elastically across intermediate rows while each row's
+	// SecondaryContainer capsule cross-fades cleanly in place (no multi-row smear).
 	homeCenterY := homeInfo.Bounds.Y + homeInfo.Bounds.H*0.5
 	alertsCenterY := alertsInfo.Bounds.Y + alertsInfo.Bounds.H*0.5
+	settingsInfo := sidebarItemInfo(t, tt, "Settings", ui.RoleTreeItem)
 	if err := tt.Click("Home"); err != nil {
 		t.Fatalf("click Home in Tree: %v", err)
 	}
@@ -808,21 +818,36 @@ func TestNavigationSidebarHeaderTreeIndicatorAndProjectionCarry(t *testing.T) {
 		t.Fatal("switching Tree destination did not schedule sliding animation frames")
 	}
 	tt.Advance(48 * time.Millisecond)
-	midMin, midMax, midCnt := verticalColorSpan(tt.Image(), probeX0, probeX1, 0, 420, cs.SecondaryContainer, 14)
-	if midCnt == 0 {
-		t.Fatal("Tree sliding indicator disappeared mid-flight")
+	barMidMin, barMidMax, barMidCnt := verticalColorSpan(tt.Image(), barX0, barX1, 0, 420, cs.Primary, 16)
+	if barMidCnt == 0 {
+		t.Fatal("Tree elastic Primary accent bar disappeared mid-flight")
 	}
-	midCenterY := float32(midMin+midMax) * 0.5
-	if !(midCenterY > homeCenterY+10 && midCenterY < alertsCenterY-10) {
-		t.Fatalf("Tree mid-flight indicator center Y = %.1f, want strictly between Home %.1f and Alerts %.1f",
-			midCenterY, homeCenterY, alertsCenterY)
+	barMidH := float32(barMidMax - barMidMin + 1)
+	if barMidH <= barRestH*1.5 {
+		t.Fatalf("Tree mid-flight Primary bar height = %.1f, want elastic stretch > %.1f (1.5x rest %.1f)",
+			barMidH, barRestH*1.5, barRestH)
+	}
+	barMidCenterY := float32(barMidMin+barMidMax) * 0.5
+	if !(barMidCenterY > homeCenterY+10 && barMidCenterY < alertsCenterY-10) {
+		t.Fatalf("Tree mid-flight Primary bar center Y = %.1f, want strictly between Home %.1f and Alerts %.1f",
+			barMidCenterY, homeCenterY, alertsCenterY)
+	}
+	if _, _, midSmear := verticalColorSpan(tt.Image(), probeX0, probeX1, int(settingsInfo.Bounds.Y), int(settingsInfo.Bounds.Y+settingsInfo.Bounds.H), cs.SecondaryContainer, 14); midSmear != 0 {
+		t.Fatalf("Tree mid-flight SecondaryContainer smeared across intermediate Settings row (%d pixels)", midSmear)
 	}
 	tt.Advance(time.Second)
 	if tt.FramePending() {
 		t.Fatal("Tree sliding indicator kept requesting frames after settle")
 	}
+	barEndMin, barEndMax, barEndCnt := verticalColorSpan(tt.Image(), barX0, barX1, 0, 420, cs.Primary, 16)
+	if barEndCnt == 0 || absF32(float32(barEndMax-barEndMin+1)-barRestH) > 2.5 {
+		t.Fatalf("settled Tree Primary bar span=[%d,%d] (cnt=%d), want height ~%.1f", barEndMin, barEndMax, barEndCnt, barRestH)
+	}
 	if _, _, leftover := verticalColorSpan(tt.Image(), probeX0, probeX1, int(alertsInfo.Bounds.Y), int(alertsInfo.Bounds.Y+alertsInfo.Bounds.H), cs.SecondaryContainer, 14); leftover != 0 {
 		t.Fatal("settled Tree pill left SecondaryContainer pixels behind on Alerts row")
+	}
+	if _, _, barLeftover := verticalColorSpan(tt.Image(), barX0, barX1, int(alertsInfo.Bounds.Y), int(alertsInfo.Bounds.Y+alertsInfo.Bounds.H), cs.Primary, 16); barLeftover != 0 {
+		t.Fatal("settled Tree Primary accent bar left pixels behind on Alerts row")
 	}
 
 	// 3. Sticky Header and Footer stay pinned when the destination tree scrolls in a short height.
@@ -853,7 +878,10 @@ func TestNavigationSidebarHeaderTreeIndicatorAndProjectionCarry(t *testing.T) {
 		t.Fatal("Tree indicator fade on collapsed active group did not settle")
 	}
 	if _, _, cnt := verticalColorSpan(tt.Image(), probeX0, probeX1, int(hdrR.Y+hdrR.H), int(footR.Y), cs.SecondaryContainer, 14); cnt != 0 {
-		t.Fatal("Tree indicator lingered visible after collapsing active group")
+		t.Fatal("Tree pill lingered visible after collapsing active group")
+	}
+	if _, _, cnt := verticalColorSpan(tt.Image(), barX0, barX1, int(hdrR.Y+hdrR.H), int(footR.Y), cs.Primary, 16); cnt != 0 {
+		t.Fatal("Tree Primary accent bar lingered visible after collapsing active group")
 	}
 	groupOpen = true
 	tt.Frame()
@@ -862,7 +890,8 @@ func TestNavigationSidebarHeaderTreeIndicatorAndProjectionCarry(t *testing.T) {
 		t.Fatal("re-expanding active group indicator did not settle")
 	}
 
-	// 5. Tree -> Rail projection switch carries active Y coordinate cleanly instead of snapping from 0.
+	// 5. Tree -> Rail projection switch carries the Primary accent bar's relative Y
+	// interval cleanly instead of snapping from 0, while SecondaryContainer stays in place.
 	if err := tt.Click("Home"); err != nil {
 		t.Fatalf("click Home before projection switch: %v", err)
 	}
@@ -880,16 +909,22 @@ func TestNavigationSidebarHeaderTreeIndicatorAndProjectionCarry(t *testing.T) {
 	if treeHomeY-railHomeY < 16 {
 		t.Fatalf("expected Tree Home Y (%.1f) below Rail Home Y (%.1f) due to Core group header", treeHomeY, railHomeY)
 	}
+	railNav, _ := tt.AccessByRole(ui.RoleNavigation, "Sidebar")
+	railBarX0 := int(railNav.Bounds.X + 3)
+	railBarX1 := int(railNav.Bounds.X + 8)
 	railProbeX0 := int(homeRailInfo.Bounds.X + 12)
 	railProbeX1 := int(homeRailInfo.Bounds.X + 36)
 	tt.Advance(16 * time.Millisecond)
-	rMin, rMax, rCnt := verticalColorSpan(tt.Image(), railProbeX0, railProbeX1, 0, 420, cs.SecondaryContainer, 14)
+	rMin, rMax, rCnt := verticalColorSpan(tt.Image(), railBarX0, railBarX1, 0, 420, cs.Primary, 16)
 	if rCnt == 0 {
-		t.Fatal("Rail pill missing mid-transition after Tree -> Rail carry")
+		t.Fatal("Rail Primary accent bar missing mid-transition after Tree -> Rail carry")
+	}
+	if rCarriedH := float32(rMax - rMin + 1); absF32(rCarriedH-barRestH) > 4.5 {
+		t.Fatalf("Tree -> Rail carried Primary bar height = %.1f, expected ~%.1f (must carry bar span without jumping to full pill height)", rCarriedH, barRestH)
 	}
 	rMidY := float32(rMin+rMax) * 0.5
 	if !(rMidY > railHomeY+2 && rMidY <= treeHomeY+2) {
-		t.Fatalf("Tree -> Rail indicator Y = %.1f, expected carried glide strictly between Rail target %.1f and Tree origin %.1f",
+		t.Fatalf("Tree -> Rail Primary bar Y = %.1f, expected carried glide strictly between Rail target %.1f and Tree origin %.1f",
 			rMidY, railHomeY, treeHomeY)
 	}
 	tt.Advance(time.Second)
@@ -899,18 +934,24 @@ func TestNavigationSidebarHeaderTreeIndicatorAndProjectionCarry(t *testing.T) {
 	if _, _, cnt := verticalColorSpan(tt.Image(), railProbeX0, railProbeX1, int(homeRailInfo.Bounds.Y), int(homeRailInfo.Bounds.Y+homeRailInfo.Bounds.H), cs.SecondaryContainer, 14); cnt == 0 {
 		t.Fatal("settled Rail pill missed Home bounds after Tree -> Rail switch")
 	}
+	if rSettleMin, rSettleMax, rSettleCnt := verticalColorSpan(tt.Image(), railBarX0, railBarX1, int(homeRailInfo.Bounds.Y), int(homeRailInfo.Bounds.Y+homeRailInfo.Bounds.H), cs.Primary, 16); rSettleCnt == 0 || absF32(float32(rSettleMax-rSettleMin+1)-barRestH) > 2.5 {
+		t.Fatalf("settled Rail Primary bar span=[%d,%d] (cnt=%d), want height ~%.1f", rSettleMin, rSettleMax, rSettleCnt, barRestH)
+	}
 
-	// And Rail -> Tree projection switch glides back from railHomeY -> treeHomeY.
+	// And Rail -> Tree projection switch glides the Primary accent bar back from railHomeY -> treeHomeY.
 	expanded = true
 	tt.Frame()
 	tt.Advance(16 * time.Millisecond)
-	bMin, bMax, bCnt := verticalColorSpan(tt.Image(), probeX0, probeX1, 0, 420, cs.SecondaryContainer, 14)
+	bMin, bMax, bCnt := verticalColorSpan(tt.Image(), barX0, barX1, 0, 420, cs.Primary, 16)
 	if bCnt == 0 {
-		t.Fatal("Tree pill missing mid-transition after Rail -> Tree carry")
+		t.Fatal("Tree Primary accent bar missing mid-transition after Rail -> Tree carry")
+	}
+	if bCarriedH := float32(bMax - bMin + 1); absF32(bCarriedH-barRestH) > 4.5 {
+		t.Fatalf("Rail -> Tree carried Primary bar height = %.1f, expected ~%.1f", bCarriedH, barRestH)
 	}
 	bMidY := float32(bMin+bMax) * 0.5
 	if !(bMidY >= railHomeY-2 && bMidY < treeHomeY-2) {
-		t.Fatalf("Rail -> Tree indicator Y = %.1f, expected carried glide between %.1f and %.1f",
+		t.Fatalf("Rail -> Tree Primary bar Y = %.1f, expected carried glide between %.1f and %.1f",
 			bMidY, railHomeY, treeHomeY)
 	}
 	tt.Advance(time.Second)
@@ -918,12 +959,25 @@ func TestNavigationSidebarHeaderTreeIndicatorAndProjectionCarry(t *testing.T) {
 		t.Fatal("Rail -> Tree projection switch kept requesting frames after settle")
 	}
 
-	// 6. RTL Tree mirrors accent bar to physical right edge.
+	// 6. RTL Tree mirrors accent bar to physical right edge and stretches elastically on jump.
 	tt.SetDirection(ui.RightToLeft)
 	tt.Frame()
 	homeRTL := sidebarItemInfo(t, tt, "Home", ui.RoleTreeItem)
-	if _, _, barCnt := verticalColorSpan(tt.Image(), int(homeRTL.Bounds.X+homeRTL.Bounds.W-7), int(homeRTL.Bounds.X+homeRTL.Bounds.W-1), int(homeRTL.Bounds.Y), int(homeRTL.Bounds.Y+homeRTL.Bounds.H), cs.Primary, 16); barCnt == 0 {
-		t.Fatalf("RTL Tree did not mirror Primary accent bar to right edge of %+v", homeRTL.Bounds)
+	rtlBarX0, rtlBarX1 := int(homeRTL.Bounds.X+homeRTL.Bounds.W-7), int(homeRTL.Bounds.X+homeRTL.Bounds.W-1)
+	if r0Min, r0Max, barCnt := verticalColorSpan(tt.Image(), rtlBarX0, rtlBarX1, int(homeRTL.Bounds.Y), int(homeRTL.Bounds.Y+homeRTL.Bounds.H), cs.Primary, 16); barCnt == 0 || absF32(float32(r0Max-r0Min+1)-barRestH) > 2.5 {
+		t.Fatalf("RTL Tree Primary accent bar span=[%d,%d] (cnt=%d) at right edge of %+v, want height ~%.1f", r0Min, r0Max, barCnt, homeRTL.Bounds, barRestH)
+	}
+	if err := tt.Click("Alerts"); err != nil {
+		t.Fatalf("click Alerts in RTL Tree: %v", err)
+	}
+	tt.Advance(48 * time.Millisecond)
+	rtlMidMin, rtlMidMax, rtlMidCnt := verticalColorSpan(tt.Image(), rtlBarX0, rtlBarX1, 0, 420, cs.Primary, 16)
+	if rtlMidCnt == 0 || float32(rtlMidMax-rtlMidMin+1) <= barRestH*1.5 {
+		t.Fatalf("RTL Tree Primary bar mid-flight height = %d (cnt=%d), want elastic stretch > %.1f", rtlMidMax-rtlMidMin+1, rtlMidCnt, barRestH*1.5)
+	}
+	tt.Advance(time.Second)
+	if tt.FramePending() {
+		t.Fatal("RTL Tree indicator did not settle after jump")
 	}
 	tt.SetDirection(ui.LeftToRight)
 	tt.Frame()
@@ -975,5 +1029,50 @@ func TestNavigationSidebarHeaderTreeIndicatorAndProjectionCarry(t *testing.T) {
 	compactTT.Frame()
 	if compactTT.FramePending() {
 		t.Fatal("ReduceMotion Tree -> Rail projection switch left pending frames")
+	}
+
+	// 8. Exit ghost safety & zero-rebuild hover: exiting NavigationSidebar (both
+	// Tree and Rail projections) inside an ElementTransition draws safely and settles.
+	for _, initExp := range []bool{true, false} {
+		show := true
+		gsel := "alerts"
+		gexp := initExp
+		builds := 0
+		gtt := navigationCanvas(th, 420, 320, func(c *ui.Context) {
+			builds++
+			ui.Box(c).Fill().Children(func() {
+				if show {
+					NavigationSidebar(c.Key("ghost-sb"), &gsel, groups, SidebarOptions{
+						Label:         "GhostSidebar",
+						Expanded:      &gexp,
+						IconOnlyWidth: 56,
+					}).Transition(ui.ElementTransition{
+						Duration: 150 * time.Millisecond,
+						Exit:     &ui.Motion{Opacity: 0},
+					})
+				}
+			})
+		})
+		gtt.Advance(time.Second)
+		role := ui.RoleTab
+		if initExp {
+			role = ui.RoleTreeItem
+		}
+		filesInfo := sidebarItemInfo(t, gtt, "Files", role)
+		gtt.Move(filesInfo.Bounds.X+filesInfo.Bounds.W*0.5, filesInfo.Bounds.Y+filesInfo.Bounds.H*0.5)
+		afterHover := builds
+		gtt.Advance(140 * time.Millisecond)
+		if builds != afterHover {
+			t.Fatalf("expanded=%v hover fade-in rebuilt UI tree (%d -> %d)", initExp, afterHover, builds)
+		}
+		show = false
+		gtt.Frame()
+		for range 5 {
+			gtt.Advance(30 * time.Millisecond)
+		}
+		gtt.Advance(300 * time.Millisecond)
+		if gtt.FramePending() {
+			t.Fatalf("exiting NavigationSidebar (expanded=%v) ghost kept requesting frames", initExp)
+		}
 	}
 }
