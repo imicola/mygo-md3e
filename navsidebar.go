@@ -104,7 +104,8 @@ type navSidebarIndState struct {
 	needsInitialSnap bool
 	pendingCarry     bool
 	needsMeasureSync bool
-	x, y, w, h       float32
+	x, w             float32
+	elastic          elasticIndicatorState
 	alpha            float32
 	builtRelX        float32
 	builtRelY        float32
@@ -337,6 +338,8 @@ func stepSidebarIndicator(
 	selEl ui.Element,
 	hasSel bool,
 	fallback ui.Rect,
+	railCfg *navRailLayoutCfg,
+	rtl bool,
 	reduce bool,
 ) (*navSidebarIndState, float32, bool) {
 	if !host.Valid() {
@@ -366,39 +369,41 @@ func stepSidebarIndicator(
 			H: selBox.H,
 		}
 	}
+	targetTop, targetBottom := target.Y, target.Y+target.H
+	if railCfg != nil {
+		pillBox, _ := navRailPillRect(target, 0, 0, rtl, *railCfg)
+		targetTop, targetBottom = pillBox.Y, pillBox.Y+pillBox.H
+	}
 
 	hasCarry := st != nil && st.carry.valid && st.carry.proj != proj &&
 		(st.carry.proj == navSidebarProjTree || st.carry.proj == navSidebarProjRail)
 
 	applyCarry := func() {
 		ind.pendingCarry = false
-		startY := target.Y
+		startTop := targetTop
 		if rootBox.H > 0 && hasHostLayout {
-			startY = st.carry.rootRelY - (hostBox.Y - rootBox.Y)
+			startTop = st.carry.rootRelY - (hostBox.Y - rootBox.Y)
 		}
 		startH := st.carry.h
 		if startH <= 0 {
-			startH = target.H
+			startH = targetBottom - targetTop
 		}
+		startBottom := startTop + startH
 		startAlpha := clampF32(st.carry.alpha, 0, 1)
 
 		ind.x = target.X
 		ind.w = target.W
 		if reduce {
-			ind.y = host.Jump(animChan0, target.Y)
-			ind.h = host.Jump(animChan1, target.H)
+			ind.elastic.jump(host, animChan0, animChan1, targetTop, targetBottom)
 			ind.alpha = host.Jump(animChan2, boolFloat(hasSel))
 		} else {
-			host.Jump(animChan0, startY)
-			host.Jump(animChan1, startH)
+			ind.elastic.jump(host, animChan0, animChan1, startTop, startBottom)
 			host.Jump(animChan2, startAlpha)
 			if hasSel {
-				ind.y = animateValue(host, animChan0, target.Y, th.Animation(motion.FastSpatial), false)
-				ind.h = animateValue(host, animChan1, target.H, th.Animation(motion.FastSpatial), false)
+				ind.elastic.step(host, th, animChan0, animChan1, targetTop, targetBottom, false)
 				ind.alpha = animateValue(host, animChan2, 1, th.Animation(motion.FastEffects), false)
 			} else {
-				ind.y = startY
-				ind.h = startH
+				ind.elastic.hasTarget = false
 				ind.alpha = animateValue(host, animChan2, 0, th.Animation(motion.FastEffects), false)
 			}
 		}
@@ -417,15 +422,13 @@ func stepSidebarIndicator(
 			} else {
 				ind.needsInitialSnap = true
 			}
-			ind.y = host.Jump(animChan0, target.Y)
-			ind.h = host.Jump(animChan1, target.H)
+			ind.elastic.jump(host, animChan0, animChan1, targetTop, targetBottom)
 			ind.alpha = host.Jump(animChan2, 0)
 			ind.hasSel = hasSel
 		} else if hasCarry && st.carry.hasSel {
 			applyCarry()
 		} else {
-			ind.y = host.Jump(animChan0, target.Y)
-			ind.h = host.Jump(animChan1, target.H)
+			ind.elastic.jump(host, animChan0, animChan1, targetTop, targetBottom)
 			ind.alpha = host.Jump(animChan2, boolFloat(hasSel))
 			ind.hasSel = hasSel
 		}
@@ -435,8 +438,7 @@ func stepSidebarIndicator(
 		ind.w = target.W
 		if hasMeasured {
 			ind.needsInitialSnap = false
-			ind.y = host.Jump(animChan0, target.Y)
-			ind.h = host.Jump(animChan1, target.H)
+			ind.elastic.jump(host, animChan0, animChan1, targetTop, targetBottom)
 			ind.alpha = host.Jump(animChan2, boolFloat(hasSel))
 			ind.hasSel = hasSel
 		} else {
@@ -460,19 +462,18 @@ func stepSidebarIndicator(
 			} else if !ind.hasSel {
 				ind.x = target.X
 				ind.w = target.W
-				ind.y = host.Jump(animChan0, target.Y)
-				ind.h = host.Jump(animChan1, target.H)
+				ind.elastic.jump(host, animChan0, animChan1, targetTop, targetBottom)
 				ind.alpha = animateValue(host, animChan2, 1, th.Animation(motion.FastEffects), reduce)
 				ind.hasSel = true
 			} else {
 				ind.x = target.X
 				ind.w = target.W
-				ind.y = animateValue(host, animChan0, target.Y, th.Animation(motion.FastSpatial), reduce)
-				ind.h = animateValue(host, animChan1, target.H, th.Animation(motion.FastSpatial), reduce)
+				ind.elastic.step(host, th, animChan0, animChan1, targetTop, targetBottom, reduce)
 				ind.alpha = animateValue(host, animChan2, 1, th.Animation(motion.FastEffects), reduce)
 			}
 		} else {
 			ind.hasSel = false
+			ind.elastic.hasTarget = false
 			ind.alpha = animateValue(host, animChan2, 0, th.Animation(motion.FastEffects), reduce)
 		}
 	}
@@ -482,14 +483,15 @@ func stepSidebarIndicator(
 	ind.builtItemW = target.W
 	ind.builtItemH = target.H
 
+	indLo, indHi := ind.elastic.span()
 	indAlpha := clampF32(ind.alpha, 0, 1)
 	if st != nil && !ind.needsInitialSnap && !ind.pendingCarry && !ind.needsMeasureSync && hasHostLayout && rootBox.H > 0 {
 		st.carry = sidebarIndicatorCarry{
 			valid:    true,
 			proj:     proj,
 			hasSel:   ind.hasSel,
-			rootRelY: (hostBox.Y - rootBox.Y) + ind.y,
-			h:        ind.h,
+			rootRelY: (hostBox.Y - rootBox.Y) + indLo,
+			h:        indHi - indLo,
 			alpha:    indAlpha,
 		}
 	}
@@ -510,7 +512,7 @@ func stepSidebarIndicator(
 		})
 	}
 
-	indReady := ind.set && !ind.needsInitialSnap && !ind.pendingCarry && indAlpha > 0.001 && ind.h > 0
+	indReady := ind.set && !ind.needsInitialSnap && !ind.pendingCarry && indAlpha > 0.001 && indHi > indLo
 	return ind, indAlpha, indReady
 }
 
@@ -709,7 +711,7 @@ func buildSidebarTreeProjection(
 		W: max(0, sidebarW-16),
 		H: itemH,
 	}
-	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjTree, tree.Root, selRow, hasSel, fallback, reduce)
+	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjTree, tree.Root, selRow, hasSel, fallback, nil, rtl, reduce)
 	if ind == nil {
 		return
 	}
@@ -719,7 +721,8 @@ func buildSidebarTreeProjection(
 	}
 	pillColor := selBg.Alpha(indAlpha)
 	barColor := cs.Primary.Alpha(indAlpha)
-	indX, indY, indW, indH := ind.x, ind.y, ind.w, ind.h
+	indLo, indHi := ind.elastic.span()
+	indX, indW := ind.x, ind.w
 	srv := c.Services()
 	tree.Root.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
@@ -736,11 +739,16 @@ func buildSidebarTreeProjection(
 		if !indReady {
 			return
 		}
+		top := max(indLo, 0)
+		bottom := min(indHi, r.H)
+		if bottom <= top {
+			return
+		}
 		box := ui.Rect{
 			X: r.X + indX,
-			Y: r.Y + indY,
+			Y: r.Y + top,
 			W: indW,
-			H: indH,
+			H: bottom - top,
 		}
 		if box.W <= 0 || box.H <= 0 {
 			return
@@ -994,13 +1002,13 @@ func buildSidebarRailProjection(
 		W: max(0, sidebarW-2*padX),
 		H: itemH,
 	}
-	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjRail, listCol, selEl, hasSel, fallback, reduce)
+	ind, indAlpha, indReady := stepSidebarIndicator(c, th, st, root, navSidebarProjRail, listCol, selEl, hasSel, fallback, &cfg, rtl, reduce)
 	if ind == nil {
 		return
 	}
 	pillColor := cs.SecondaryContainer.Alpha(indAlpha)
 	barColor := cs.Primary.Alpha(indAlpha)
-	indY, indH := ind.y, ind.h
+	indLo, indHi := ind.elastic.span()
 	srv := c.Services()
 	listCol.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
@@ -1017,16 +1025,28 @@ func buildSidebarRailProjection(
 		if !indReady {
 			return
 		}
-		cell := ui.Rect{
+		refCell := ui.Rect{
 			X: r.X + padX,
-			Y: r.Y + indY,
+			Y: r.Y,
 			W: max(0, r.W-2*padX),
-			H: indH,
+			H: itemH,
 		}
-		if cell.W <= 0 || cell.H <= 0 {
+		if refCell.W <= 0 {
 			return
 		}
-		box, radius := navRailPillRect(cell, 0, 0, rtl, cfg)
+		refBox, restRadius := navRailPillRect(refCell, 0, 0, rtl, cfg)
+		top := max(indLo, 0)
+		bottom := min(indHi, r.H)
+		if bottom <= top {
+			return
+		}
+		box := ui.Rect{
+			X: refBox.X,
+			Y: r.Y + top,
+			W: refBox.W,
+			H: bottom - top,
+		}
+		radius := min(restRadius, box.H*0.5)
 		if box.W > 0 && box.H > 0 {
 			p.FillRadii(box, [4]float32{radius, radius, radius, radius}, pillColor)
 			if barColor.A > 0 {

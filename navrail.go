@@ -97,7 +97,7 @@ type (
 type navRailIndicatorState struct {
 	set              bool
 	hasSel           bool
-	y, h             float32
+	elastic          elasticIndicatorState
 	alpha            float32
 	builtRelY        float32
 	builtItemH       float32
@@ -109,10 +109,11 @@ type navRailIndicatorState struct {
 // vertical strip of destinations along the start edge of a window. Collapsed,
 // it is 80 DIP wide and stacks each icon over its short label; expanded, it
 // grows to the Density default (256/192/180 DIP) or ExpandedWidth with the icon
-// and label in a row on a SecondaryContainer pill that glides smoothly along
-// the vertical axis between destinations with the Fast Spatial spring. The rail
-// width springs between collapsed and expanded with the Default Spatial spring,
-// and reduced motion settles both at once with zero pending frames.
+// and label in a row on a SecondaryContainer pill whose leading edge advances
+// with the Fast Spatial spring while the trailing edge follows with Default
+// Spatial for an Expressive elastic worm transition. The rail width springs
+// between collapsed and expanded with the Default Spatial spring, and reduced
+// motion settles both at once with zero pending frames.
 //
 // An optional Header slot holds a FAB, and the arrows move the focus among the
 // destinations, Enter or Space choosing:
@@ -269,6 +270,7 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 	})
 	ind.paintedListValid = false
 
+	expandT := clampF32(expand, 0, 1)
 	srv := c.Services()
 	if selIdx >= 0 {
 		selEl := itemEls[selIdx]
@@ -283,11 +285,23 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 		ind.builtRelY = targetY
 		ind.builtItemH = targetH
 
+		listW := railW
+		if listBox.W > 0 {
+			listW = listBox.W
+		}
+		targetCell := ui.Rect{
+			X: padX,
+			Y: targetY,
+			W: max(0, listW-2*padX),
+			H: targetH,
+		}
+		targetPill, _ := navRailPillRect(targetCell, expandT, 0, rtl, cfg)
+		pillTop, pillBottom := targetPill.Y, targetPill.Y+targetPill.H
+
 		if !ind.set || !ind.hasSel {
 			// First frame or appearing from deselected (-1): snap coordinates
 			// immediately so the indicator never flies in from y = 0.
-			ind.y = listCol.Jump(animChan0, targetY)
-			ind.h = listCol.Jump(animChan1, targetH)
+			ind.elastic.jump(listCol, animChan0, animChan1, pillTop, pillBottom)
 			if !ind.set {
 				ind.alpha = listCol.Jump(animChan2, 1)
 			} else {
@@ -296,8 +310,7 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 			ind.set = true
 			ind.hasSel = true
 		} else {
-			ind.y = animateValue(listCol, animChan0, targetY, th.Animation(motion.FastSpatial), reduce)
-			ind.h = animateValue(listCol, animChan1, targetH, th.Animation(motion.FastSpatial), reduce)
+			ind.elastic.step(listCol, th, animChan0, animChan1, pillTop, pillBottom, reduce)
 			ind.alpha = animateValue(listCol, animChan2, 1, th.Animation(motion.FastEffects), reduce)
 		}
 
@@ -321,15 +334,14 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 			ind.hasSel = false
 		} else {
 			ind.hasSel = false
+			ind.elastic.hasTarget = false
 			ind.alpha = animateValue(listCol, animChan2, 0, th.Animation(motion.FastEffects), reduce)
 		}
 	}
 
-	indY := ind.y
-	indH := ind.h
+	indTop, indBottom := ind.elastic.span()
 	indAlpha := clampF32(ind.alpha, 0, 1)
-	indReady := ind.set && indAlpha > 0.001 && indH > 0
-	expandT := clampF32(expand, 0, 1)
+	indReady := ind.set && indAlpha > 0.001 && indBottom > indTop
 
 	selDisabled := o.Disabled || root.IsDisabled()
 	if selIdx >= 0 {
@@ -343,9 +355,9 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 	}
 	showBar := o.IndicatorStyle == NavigationRailIndicatorPillWithBar
 
-	// Paint the shared sliding pill (and optional leading accent bar) inside
-	// listCol.Draw so it tracks scroll offsets automatically, clips to the
-	// scroll viewport, paints beneath destination icons/labels/ripples, and
+	// Paint the shared elastic worm pill (and optional leading accent bar)
+	// inside listCol.Draw so it tracks scroll offsets automatically, clips to
+	// the scroll viewport, paints beneath destination icons/labels/ripples, and
 	// stays safe on ElementTransition exit ghosts (!listCol.Valid()).
 	listCol.Draw(func(p *ui.Painter, r ui.Rect) {
 		if !indReady || r.W <= 0 || r.H <= 0 {
@@ -355,16 +367,28 @@ func buildNavigationRail(c *ui.Context, destinations []NavigationDestination, op
 			ind.paintedListY = r.Y
 			ind.paintedListValid = true
 		}
-		cell := ui.Rect{
+		refCell := ui.Rect{
 			X: r.X + padX,
-			Y: r.Y + indY,
+			Y: r.Y,
 			W: max(0, r.W-2*padX),
-			H: indH,
+			H: itemH,
 		}
-		if cell.W <= 0 || cell.H <= 0 {
+		if refCell.W <= 0 {
 			return
 		}
-		box, radius := navRailPillRect(cell, expandT, 0, rtl, cfg)
+		refBox, restRadius := navRailPillRect(refCell, expandT, 0, rtl, cfg)
+		top := max(indTop, 0)
+		bottom := min(indBottom, r.H)
+		if bottom <= top {
+			return
+		}
+		box := ui.Rect{
+			X: refBox.X,
+			Y: r.Y + top,
+			W: refBox.W,
+			H: bottom - top,
+		}
+		radius := min(restRadius, box.H*0.5)
 		if box.W > 0 && box.H > 0 {
 			p.FillRadii(box, [4]float32{radius, radius, radius, radius}, pillColor)
 			if showBar && barColor.A > 0 {

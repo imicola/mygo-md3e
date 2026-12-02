@@ -743,3 +743,92 @@ func TestTabsDensityRTLAndReduceMotion(t *testing.T) {
 		}
 	}
 }
+
+func TestElasticWormIndicatorPrimaryAndSecondaryTabsRTL(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	primaryCol := th.Colors.Primary
+
+	for _, primary := range []bool{true, false} {
+		sel := 0
+		tt := containerCanvas(th, func(c *ui.Context) {
+			items := []TabItem{
+				{Label: "Alpha"},
+				{Label: "Beta"},
+				{Label: "Gamma"},
+			}
+			if primary {
+				PrimaryTabs(c, items, TabsOptions{Selected: &sel, Label: "WormTabs"}).Width(360)
+			} else {
+				SecondaryTabs(c, items, TabsOptions{Selected: &sel, Label: "WormTabs"}).Width(360)
+			}
+		})
+		listInfo, ok := tt.AccessByRole(ui.RoleTabList, "WormTabs")
+		if !ok {
+			t.Fatalf("primary=%v: missing RoleTabList", primary)
+		}
+		lx0, lx1 := int(listInfo.Bounds.X), int(listInfo.Bounds.X+listInfo.Bounds.W)
+		y0 := int(listInfo.Bounds.Y + listInfo.Bounds.H - tabsIndicatorHeight - 2)
+		y1 := int(listInfo.Bounds.Y + listInfo.Bounds.H - tabsSecondaryDividerThickness)
+		xMin, xMax, xCnt := horizontalColorSpan(tt.Image(), lx0, lx1, y0, y1, primaryCol, 16)
+		if xCnt == 0 {
+			t.Fatalf("primary=%v: initial underline indicator missing", primary)
+		}
+		restW := float32(xMax - xMin + 1)
+
+		// Forward 0 -> 2: right edge leads while left edge follows elastically.
+		sel = 2
+		tt.Frame()
+		tt.Advance(52 * time.Millisecond)
+		fMin, fMax, fCnt := horizontalColorSpan(tt.Image(), lx0, lx1, y0, y1, primaryCol, 16)
+		if fCnt == 0 {
+			t.Fatalf("primary=%v: forward worm underline missing mid-flight", primary)
+		}
+		if float32(fMax-fMin+1) <= restW*1.4 {
+			t.Fatalf("primary=%v forward worm width = %d, want > %.1f (1.4x rest %.1f)", primary, fMax-fMin+1, restW*1.4, restW)
+		}
+		tt.Advance(time.Second)
+		if tt.FramePending() {
+			t.Fatalf("primary=%v forward worm did not settle", primary)
+		}
+
+		// Backward 2 -> 0: symmetric leftward stretch.
+		sel = 0
+		tt.Frame()
+		tt.Advance(52 * time.Millisecond)
+		bMin, bMax, bCnt := horizontalColorSpan(tt.Image(), lx0, lx1, y0, y1, primaryCol, 16)
+		if bCnt == 0 || float32(bMax-bMin+1) <= restW*1.4 {
+			t.Fatalf("primary=%v backward worm width = %d (cnt=%d), want > %.1f", primary, bMax-bMin+1, bCnt, restW*1.4)
+		}
+		tt.Advance(time.Second)
+
+		// RTL 0 -> 2: settle tab 0 at right edge first, then switch so Left edge leads, Right edge trails.
+		tt.SetDirection(ui.RightToLeft)
+		tt.Frame()
+		tt.Advance(time.Second)
+		rtlListInfo, _ := tt.AccessByRole(ui.RoleTabList, "WormTabs")
+		rlx0, rlx1 := int(rtlListInfo.Bounds.X), int(rtlListInfo.Bounds.X+rtlListInfo.Bounds.W)
+		sel = 2
+		tt.Frame()
+		tt.Advance(52 * time.Millisecond)
+		rtlMin, rtlMax, rtlCnt := horizontalColorSpan(tt.Image(), rlx0, rlx1, y0, y1, primaryCol, 16)
+		if rtlCnt == 0 || float32(rtlMax-rtlMin+1) <= restW*1.4 {
+			t.Fatalf("primary=%v RTL worm width = %d (cnt=%d), want > %.1f", primary, rtlMax-rtlMin+1, rtlCnt, restW*1.4)
+		}
+		tt.Advance(time.Second)
+		if tt.FramePending() {
+			t.Fatalf("primary=%v RTL worm did not settle", primary)
+		}
+
+		// ReduceMotion converges in zero frames without intermediate stretch.
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		sel = 0
+		tt.Frame()
+		if tt.FramePending() {
+			t.Fatalf("primary=%v ReduceMotion tabs switch left pending frames", primary)
+		}
+		redMin, redMax, _ := horizontalColorSpan(tt.Image(), rlx0, rlx1, y0, y1, primaryCol, 16)
+		if absF32(float32(redMax-redMin+1)-restW) > 3 {
+			t.Fatalf("primary=%v ReduceMotion indicator width = %d, want ~%.1f", primary, redMax-redMin+1, restW)
+		}
+	}
+}

@@ -168,7 +168,7 @@ func main() {
 ├── routerview.go      # RouterView、HistoryButtons 与 Link（对齐 ui.Router 路由与历史导航）
 ├── tabstrip.go        # TabStrip（桌面多文档标签栏：Pinned 分区、中键关闭、拖拽重排与越窗 OnDetach）
 ├── shapebutton.go     # ShapeButton、MorphIconButton 与 IconBadge
-├── pilltabs.go        # PillTabs 与 SegmentedTabs
+├── pilltabs.go        # PillTabs 与 SegmentedTabs（Expressive 弹性蠕动胶囊指示器）
 ├── status.go          # SemanticTone、Tag、StatusPill 与 Avatar
 ├── tiles.go           # SwitchCard 与 ActionTile
 ├── feedback_extra.go  # Skeleton、EmptyState 与 Banner

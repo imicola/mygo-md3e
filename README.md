@@ -168,7 +168,7 @@ Key conventions:
 ├── routerview.go      # RouterView, HistoryButtons & Link (ui.Router bridge)
 ├── tabstrip.go        # TabStrip (desktop multi-doc tabs: pinned partition, middle-click, drag reorder & detach)
 ├── shapebutton.go     # ShapeButton, MorphIconButton, IconBadge
-├── pilltabs.go        # PillTabs & SegmentedTabs
+├── pilltabs.go        # PillTabs & SegmentedTabs (Expressive elastic worm capsule indicator)
 ├── status.go          # SemanticTone, Tag, StatusPill, Avatar
 ├── tiles.go           # SwitchCard & ActionTile
 ├── feedback_extra.go  # Skeleton, EmptyState, Banner

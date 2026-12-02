@@ -54,6 +54,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── surface.go              # M3/M9/M17: 无框 Tonal Surface、Elevation 阴影、暗色 E2/E3 顶部反射 (PaintTopSpecular)、高对比 1.5 DIP 边界与 Backdrop
 ├── typography.go           # M3/M9: Text、TextWith、TabularNums、ApplyTypeStyle 与 TypeStyleOf 排版辅助
 ├── choreography.go         # M18: 零 init() 动效编排底座（O/I/S 曲线、paintRamp、presence+epoch 模态宿主、anchoredTransition、staggerDelay）
+├── indicator.go            # Expressive 双向弹性蠕动指示器状态原语（Leading FastSpatial / Trailing DefaultSpatial + RTL 对称互换 + Ghost Draw 安全）
 ├── window_scope.go         # 以 ui.Services 绑定同步构建作用域，供外壳、表单和浮层复用
 ├── ripple.go               # M3/M18: StateLayer 状态层（paintRamp 140ms/180ms O，零树重建）与 Expressive Ripple（220ms O / 120ms I）
 ├── button.go               # M4: Expressive Button (Filled/Tonal/Elevated/Outlined/Text × XS-XL)
@@ -93,13 +94,13 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── divider.go              # M7: Horizontal / Vertical Divider
 ├── list.go                 # M7: Expressive List & ListItem（分段圆角、前/尾槽位）
 ├── navbar.go               # M7: NavigationBar
-├── navrail.go              # M7/M19: NavigationRail（支持折叠/展开、IconOnlyWidth 56-64 DIP + PlainTooltip、ShowToggle、Footer 与导引竖条）
-├── navsidebar.go           # M19: NavigationSidebar（TreeBase 展开树 / 图标 Rail / Compact 底栏三态投影、Tree/Rail 粘性 Header/Footer、父容器滑动指示器跨投影继承与 ID 焦点跟随）
+├── navrail.go              # M7/M19: NavigationRail（支持折叠/展开、IconOnlyWidth 56-64 DIP + PlainTooltip、ShowToggle、Footer、弹性蠕动胶囊与导引竖条）
+├── navsidebar.go           # M19: NavigationSidebar（TreeBase 展开树 / 图标 Rail / Compact 底栏三态投影、Tree/Rail 粘性 Header/Footer、父容器弹性蠕动指示器跨投影继承与 ID 焦点跟随）
 ├── transition.go           # M8/M18: 页面切换过渡容器（PageTransition / AnimatedContent：FadeThrough 90ms I + 180ms O 顺序两段 / SharedAxis 24 DIP + 120ms I / None）
 ├── routerview.go           # M19: RouterView、HistoryButtons 与 Link（对齐 ui.Router 历史、TransitionMatch 与嵌套 Route.View）
 ├── tabstrip.go             # M19: TabStrip（桌面多文档标签栏：Pinned 分区、中键关闭、批量快照、拖拽重排与越窗 OnDetach）
 ├── navdrawer.go            # M7: ModalNavigationDrawer & DismissibleNavigationDrawer
-├── tabs.go                 # M7: PrimaryTabs & SecondaryTabs
+├── tabs.go                 # M7: PrimaryTabs & SecondaryTabs（Expressive 弹性蠕动底条指示器 + RTL 镜像）
 ├── carousel.go             # M7: Carousel（Hero / MultiBrowse / Uncontained）
 ├── dialog.go               # M7: AlertDialog & FullScreenDialog
 ├── sheet.go                # M7: ModalBottomSheet & StandardBottomSheet
@@ -112,7 +113,7 @@ Go 模块路径：`github.com/imicola/mygo-md3e`（根模块与 `examples/m2-dem
 ├── statusbar.go            # M19: StatusBar（桌面紧凑状态栏与离散 RoleStatus 播报边界）
 ├── adaptive.go             # M9/M19: WindowSizeClass、ContentSizeClassOf、AdaptiveScaffold、ListDetailPane、SupportingPane、BentoGrid
 ├── shapebutton.go          # M10: ShapeButton、MorphIconButton（双向 Morph + 图标交叉过渡）与 IconBadge
-├── pilltabs.go             # M10: PillTabs 与 SegmentedTabs（胶囊滑动指示器 + 徽章）
+├── pilltabs.go             # M10: PillTabs 与 SegmentedTabs（Expressive 弹性蠕动胶囊指示器 + 徽章）
 ├── status.go               # M10: SemanticTone、Tag、StatusPill（离屏零帧呼吸点）与 Avatar（异形/图片/状态点）
 ├── tiles.go                # M10: SwitchCard（Key 隔离防双切）与 ActionTile（RTL 自适应箭头）
 ├── feedback_extra.go       # M10: Skeleton（Tonal 柔和脉冲骨架屏）、EmptyState 与 Banner

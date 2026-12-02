@@ -222,3 +222,120 @@ func TestPillTabsEmptyAndScrollableSafe(t *testing.T) {
 		t.Fatal("empty/scrollable PillTabs left frames pending")
 	}
 }
+
+func TestElasticWormIndicatorPillAndSegmentedTabsRTL(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	items := []TabItem{
+		{Label: "One"},
+		{Label: "Two"},
+		{Label: "Three"},
+	}
+
+	for _, segmented := range []bool{false, true} {
+		sel := 0
+		capColor := th.Colors.Primary
+		if segmented {
+			capColor = th.Colors.SurfaceContainerLowest
+		}
+		tt := ui.NewTester(func(c *ui.Context) {
+			ThemeScope(c, th, func() {
+				ui.Box(c).Size(360, 80).Background(ui.RGB(230, 232, 238)).Padding(16).Children(func() {
+					if segmented {
+						SegmentedTabs(c.Key("seg"), items, PillTabsOptions{
+							Selected:  &sel,
+							FullWidth: true,
+							Label:     "WormPills",
+						})
+					} else {
+						PillTabs(c.Key("pill"), items, PillTabsOptions{
+							Selected:  &sel,
+							FullWidth: true,
+							Label:     "WormPills",
+						})
+					}
+				})
+			}).Fill()
+		}, 360, 80)
+		tt.Frame()
+
+		listInfo, ok := tt.AccessByRole(ui.RoleTabList, "WormPills")
+		if !ok {
+			t.Fatalf("segmented=%v: missing RoleTabList", segmented)
+		}
+		// Sample just inside top edge of capsule (above label glyphs) within trough bounds.
+		tol := 12
+		lx0, lx1 := int(listInfo.Bounds.X), int(listInfo.Bounds.X+listInfo.Bounds.W)
+		oneTab := tabInfo(t, tt, "One")
+		y0 := int(oneTab.Bounds.Y + 2)
+		y1 := int(oneTab.Bounds.Y + 6)
+		r0Min, r0Max, r0Cnt := horizontalColorSpan(tt.Image(), lx0, lx1, y0, y1, capColor, tol)
+		if r0Cnt == 0 {
+			t.Fatalf("segmented=%v: initial capsule missing", segmented)
+		}
+		restW := float32(r0Max - r0Min + 1)
+
+		// Forward 0 -> 2: capsule stretches elastically >1.4x rest width before settling.
+		sel = 2
+		tt.Frame()
+		tt.Advance(52 * time.Millisecond)
+		fMin, fMax, fCnt := horizontalColorSpan(tt.Image(), lx0, lx1, y0, y1, capColor, tol)
+		if fCnt == 0 || float32(fMax-fMin+1) <= restW*1.4 {
+			t.Fatalf("segmented=%v forward worm width = %d (cnt=%d), want > %.1f (rest %.1f)",
+				segmented, fMax-fMin+1, fCnt, restW*1.4, restW)
+		}
+		tt.Advance(time.Second)
+		if tt.FramePending() {
+			t.Fatalf("segmented=%v forward worm did not settle", segmented)
+		}
+
+		// Backward 2 -> 0: symmetric leftward stretch.
+		sel = 0
+		tt.Frame()
+		tt.Advance(52 * time.Millisecond)
+		bMin, bMax, bCnt := horizontalColorSpan(tt.Image(), lx0, lx1, y0, y1, capColor, tol)
+		if bCnt == 0 || float32(bMax-bMin+1) <= restW*1.4 {
+			t.Fatalf("segmented=%v backward worm width = %d (cnt=%d), want > %.1f",
+				segmented, bMax-bMin+1, bCnt, restW*1.4)
+		}
+
+		// Mid-flight interruption 0 -> 1.
+		sel = 1
+		tt.Frame()
+		tt.Advance(time.Second)
+		if tt.FramePending() {
+			t.Fatalf("segmented=%v interrupted worm did not settle", segmented)
+		}
+
+		// RTL 0 -> 2 mirrors worm stretch leftward.
+		tt.SetDirection(ui.RightToLeft)
+		sel = 0
+		tt.Frame()
+		tt.Advance(time.Second)
+		rtlListInfo, _ := tt.AccessByRole(ui.RoleTabList, "WormPills")
+		rlx0, rlx1 := int(rtlListInfo.Bounds.X), int(rtlListInfo.Bounds.X+rtlListInfo.Bounds.W)
+		sel = 2
+		tt.Frame()
+		tt.Advance(52 * time.Millisecond)
+		rtlMin, rtlMax, rtlCnt := horizontalColorSpan(tt.Image(), rlx0, rlx1, y0, y1, capColor, tol)
+		if rtlCnt == 0 || float32(rtlMax-rtlMin+1) <= restW*1.4 {
+			t.Fatalf("segmented=%v RTL worm width = %d (cnt=%d), want > %.1f",
+				segmented, rtlMax-rtlMin+1, rtlCnt, restW*1.4)
+		}
+		tt.Advance(time.Second)
+		if tt.FramePending() {
+			t.Fatalf("segmented=%v RTL worm did not settle", segmented)
+		}
+
+		// ReduceMotion snaps in zero frames.
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		sel = 0
+		tt.Frame()
+		if tt.FramePending() {
+			t.Fatalf("segmented=%v ReduceMotion capsule switch left pending frames", segmented)
+		}
+		redMin, redMax, _ := horizontalColorSpan(tt.Image(), rlx0, rlx1, y0, y1, capColor, tol)
+		if absF32(float32(redMax-redMin+1)-restW) > 3 {
+			t.Fatalf("segmented=%v ReduceMotion capsule width = %d, want ~%.1f", segmented, redMax-redMin+1, restW)
+		}
+	}
+}

@@ -62,11 +62,10 @@ const (
 // tabsTabKey keys an unkeyed tab by index without colliding with caller keys.
 type tabsTabKey struct{ i int }
 
-// tabsIndicatorState is the resting geometry of the sliding indicator,
+// tabsIndicatorState is the resting geometry of the sliding elastic indicator,
 // relative to the tab bar's box.
 type tabsIndicatorState struct {
-	x, w       float32
-	set        bool
+	elastic    elasticIndicatorState
 	builtRelX  float32
 	builtTabW  float32
 	builtListW float32
@@ -75,11 +74,12 @@ type tabsIndicatorState struct {
 
 // PrimaryTabs builds a Material Design 3 Expressive primary tab bar: a
 // ui.TabsBase with equal-width or scrollable tabs, an icon and a label each,
-// and a rounded Primary bar under the chosen tab that slides along the track
-// with the Fast Spatial spring as the choice moves. A click, or the arrows,
-// Home or End while a tab has the focus, chooses a tab, past the disabled
-// ones, and the horizontal keys mirror right to left. The first laid-out frame
-// places the bar at once rather than sliding it in from zero.
+// and a rounded Primary bar under the chosen tab whose leading edge advances
+// with the Fast Spatial spring while the trailing edge follows with Default
+// Spatial (inverting cleanly in RTL) for an elastic worm transition. A click, or
+// the arrows, Home or End while a tab has the focus, chooses a tab, past the
+// disabled ones, and the horizontal keys mirror right to left. The first
+// laid-out frame places the bar at once rather than sliding it in from zero.
 //
 //	md3e.PrimaryTabs(c, []md3e.TabItem{
 //		{Label: "Overview"},
@@ -241,13 +241,10 @@ func buildTabs(c *ui.Context, items []TabItem, opts []TabsOptions, primary bool)
 		inset, width := tabsIndicatorBand(primary, tabBox.W)
 		targetX := relX + inset
 		indicator.builtRelX, indicator.builtTabW, indicator.builtListW = relX, tabBox.W, listBox.W
-		if !indicator.set {
-			indicator.set = true
-			indicator.x = tabs.List.Jump(animChan1, targetX)
-			indicator.w = tabs.List.Jump(animChan2, width)
+		if !indicator.elastic.set {
+			indicator.elastic.jump(tabs.List, animChan1, animChan2, targetX, targetX+width)
 		} else {
-			indicator.x = animateValue(tabs.List, animChan1, targetX, th.Animation(motion.FastSpatial), reduce)
-			indicator.w = animateValue(tabs.List, animChan2, width, th.Animation(motion.FastSpatial), reduce)
+			indicator.elastic.step(tabs.List, th, animChan1, animChan2, targetX, targetX+width, reduce)
 		}
 
 		// A scrollable bar brings the chosen tab into horizontal view using its
@@ -284,7 +281,7 @@ func buildTabs(c *ui.Context, items []TabItem, opts []TabsOptions, primary bool)
 				}
 			}
 		}
-	} else if !indicator.set {
+	} else if !indicator.elastic.set {
 		// The first frame has not laid the tabs out yet; build once more so
 		// the indicator can land in place without flying in from zero.
 		c.Invalidate()
@@ -347,7 +344,8 @@ func buildTabs(c *ui.Context, items []TabItem, opts []TabsOptions, primary bool)
 			indicator.paintedTab = tr
 		})
 	}
-	indX, indW, indSet := indicator.x, indicator.w, indicator.set
+	lo, hi := indicator.elastic.span()
+	indX, indW, indSet := lo, hi-lo, indicator.elastic.set
 	tabList.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if !indSet || r.W <= 0 || r.H <= 0 {
 			return
@@ -367,11 +365,16 @@ func buildTabs(c *ui.Context, items []TabItem, opts []TabsOptions, primary bool)
 			height = tabsSecondaryIndicatorHeight
 			radii = [4]float32{1, 1, 0, 0}
 		}
+		left := max(indX, 0)
+		right := min(indX+indW, r.W)
+		if right <= left {
+			return
+		}
 		y := r.Y + r.H - height - tabsSecondaryDividerThickness
 		p.FillRadii(ui.Rect{
-			X: r.X + indX,
+			X: r.X + left,
 			Y: y,
-			W: min(indW, max(r.W-indX, 0)),
+			W: right - left,
 			H: height,
 		}, radii, indicatorInk)
 	})

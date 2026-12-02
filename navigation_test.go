@@ -1169,6 +1169,27 @@ func verticalColorSpan(img *image.RGBA, x0, x1, y0, y1 int, want ui.Color, tol i
 	return minY, maxY, count
 }
 
+// horizontalColorSpan returns the horizontal [minX, maxX] extent of pixels matching
+// want within tolerance tol inside the horizontal strip [x0, x1) x [y0, y1).
+func horizontalColorSpan(img *image.RGBA, x0, x1, y0, y1 int, want ui.Color, tol int) (minX, maxX int, count int) {
+	minX, maxX = -1, -1
+	b := img.Bounds()
+	x0, x1 = max(x0, b.Min.X), min(x1, b.Max.X)
+	y0, y1 = max(y0, b.Min.Y), min(y1, b.Max.Y)
+	for x := x0; x < x1; x++ {
+		for y := y0; y < y1; y++ {
+			if colorMatches(img.RGBAAt(x, y), want, tol) {
+				if minX < 0 {
+					minX = x
+				}
+				maxX = x
+				count++
+			}
+		}
+	}
+	return minX, maxX, count
+}
+
 // TestNavigationRailSlidingIndicatorAndAccentBar checks that switching
 // NavigationRail selection smoothly slides the shared indicator vertically
 // between destinations (never snapping/fading in place), tracks both collapsed
@@ -1428,5 +1449,182 @@ func TestNavigationRailSlidingIndicatorAndAccentBar(t *testing.T) {
 	ghostTT.Advance(300 * time.Millisecond)
 	if ghostTT.FramePending() {
 		t.Fatal("exiting NavigationRail ghost kept requesting frames after settle")
+	}
+}
+
+func TestElasticWormIndicatorVerticalAndRTL(t *testing.T) {
+	th := ThemeFromSeed(DefaultSeedColor)
+	cs := th.Colors
+
+	// 1. NavigationRail (collapsed): forward & backward elastic worm stretch (>1.4x rest height),
+	// mid-flight reversal, RTL mirroring, and ReduceMotion zero-frame snap.
+	dests := []NavigationDestination{
+		{Label: "Home", Icon: mdicon.Add.Draw},
+		{Label: "Search", Icon: mdicon.Search.Draw},
+		{Label: "Saved", Icon: mdicon.Star.Draw},
+		{Label: "Settings", Icon: mdicon.Edit.Draw},
+	}
+	sel := 0
+	tt := navigationCanvas(th, 320, 360, func(c *ui.Context) {
+		ui.Row(c).FillHeight().Children(func() {
+			NavigationRail(c, dests, NavigationRailOptions{
+				Selected:       &sel,
+				IndicatorStyle: NavigationRailIndicatorPillWithBar,
+				Label:          "WormRail",
+			})
+		})
+	})
+	home := tabInfo(t, tt, "Home")
+	probeX0, probeX1 := int(home.Bounds.X+4), int(home.Bounds.X+12)
+	r0Min, r0Max, r0Cnt := verticalColorSpan(tt.Image(), probeX0, probeX1, 0, 360, cs.SecondaryContainer, 14)
+	if r0Cnt == 0 {
+		t.Fatal("initial NavigationRail pill missing")
+	}
+	restH := float32(r0Max - r0Min + 1)
+
+	// Forward 0 -> 3: leading bottom edge stretches far ahead of trailing top edge.
+	sel = 3
+	tt.Frame()
+	tt.Advance(52 * time.Millisecond)
+	fMin, fMax, fCnt := verticalColorSpan(tt.Image(), probeX0, probeX1, 0, 360, cs.SecondaryContainer, 14)
+	if fCnt == 0 {
+		t.Fatal("forward worm pill missing mid-flight")
+	}
+	fwdWormH := float32(fMax - fMin + 1)
+	if fwdWormH <= restH*1.4 {
+		t.Fatalf("forward worm height = %.1f, want elastic stretch > %.1f (1.4x rest %.1f)", fwdWormH, restH*1.4, restH)
+	}
+	tt.Advance(time.Second)
+	if tt.FramePending() {
+		t.Fatal("forward NavigationRail worm did not settle")
+	}
+	sMin, sMax, _ := verticalColorSpan(tt.Image(), probeX0, probeX1, 0, 360, cs.SecondaryContainer, 14)
+	if absF32(float32(sMax-sMin+1)-restH) > 2.5 {
+		t.Fatalf("settled NavigationRail pill height = %d, want ~%.1f", sMax-sMin+1, restH)
+	}
+
+	// Backward 3 -> 0: leading top edge swaps role symmetrically so pill stretches upward again.
+	sel = 0
+	tt.Frame()
+	tt.Advance(52 * time.Millisecond)
+	bMin, bMax, bCnt := verticalColorSpan(tt.Image(), probeX0, probeX1, 0, 360, cs.SecondaryContainer, 14)
+	if bCnt == 0 {
+		t.Fatal("backward worm pill missing mid-flight")
+	}
+	revWormH := float32(bMax - bMin + 1)
+	if revWormH <= restH*1.4 {
+		t.Fatalf("backward worm height = %.1f, want elastic stretch > %.1f (1.4x rest %.1f)", revWormH, restH*1.4, restH)
+	}
+
+	// Mid-flight reversal: flip 0 -> 3 -> 1 mid-flight cleanly and settle with zero pending frames.
+	sel = 3
+	tt.Frame()
+	tt.Advance(35 * time.Millisecond)
+	sel = 1
+	tt.Frame()
+	tt.Advance(time.Second)
+	if tt.FramePending() {
+		t.Fatal("interrupted NavigationRail worm reversal did not settle")
+	}
+
+	// RTL NavigationRail worm works identically with mirrored Primary accent bar.
+	tt.SetDirection(ui.RightToLeft)
+	tt.Frame()
+	rtlNav, _ := tt.AccessByRole(ui.RoleNavigation, "WormRail")
+	rtlProbeX0, rtlProbeX1 := int(rtlNav.Bounds.X+rtlNav.Bounds.W-24), int(rtlNav.Bounds.X+rtlNav.Bounds.W-16)
+	rtlR0Min, rtlR0Max, _ := verticalColorSpan(tt.Image(), rtlProbeX0, rtlProbeX1, 0, 360, cs.SecondaryContainer, 14)
+	rtlRestH := float32(rtlR0Max - rtlR0Min + 1)
+	sel = 3
+	tt.Frame()
+	tt.Advance(52 * time.Millisecond)
+	rmMin, rmMax, rmCnt := verticalColorSpan(tt.Image(), rtlProbeX0, rtlProbeX1, 0, 360, cs.SecondaryContainer, 14)
+	if rmCnt == 0 || float32(rmMax-rmMin+1) <= rtlRestH*1.4 {
+		t.Fatalf("RTL NavigationRail worm stretch height = %d (cnt=%d), want > %.1f", rmMax-rmMin+1, rmCnt, rtlRestH*1.4)
+	}
+	tt.Advance(time.Second)
+	if tt.FramePending() {
+		t.Fatal("RTL NavigationRail worm did not settle")
+	}
+
+	// ReduceMotion NavigationRail snaps immediately without stretching or pending frames.
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	sel = 0
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("ReduceMotion NavigationRail left pending frames")
+	}
+	redMin, redMax, _ := verticalColorSpan(tt.Image(), rtlProbeX0, rtlProbeX1, 0, 360, cs.SecondaryContainer, 14)
+	if absF32(float32(redMax-redMin+1)-rtlRestH) > 2.5 {
+		t.Fatalf("ReduceMotion NavigationRail snapped pill height = %d, want ~%.1f", redMax-redMin+1, rtlRestH)
+	}
+
+	// 2. NavigationSidebar (Tree and Rail projections): bidirectional elastic worm stretch.
+	sbSelected := "home"
+	sbExpanded := true
+	groups := []NavGroup{
+		{
+			ID:    "core",
+			Label: "Core",
+			Items: []NavItem{
+				{ID: "home", Label: "Home", Icon: mdicon.Add.Draw},
+				{ID: "files", Label: "Files", Icon: mdicon.Edit.Draw},
+				{ID: "search", Label: "Search", Icon: mdicon.Search.Draw},
+				{ID: "alerts", Label: "Alerts", Icon: mdicon.ErrorOutline.Draw},
+			},
+		},
+	}
+	sbTT := navigationCanvas(th, 420, 320, func(c *ui.Context) {
+		ui.Row(c).FillHeight().Children(func() {
+			NavigationSidebar(c.Key("worm-sb"), &sbSelected, groups, SidebarOptions{
+				Label:         "WormSidebar",
+				Expanded:      &sbExpanded,
+				IconOnlyWidth: 56,
+			})
+		})
+	})
+	homeTree := sidebarItemInfo(t, sbTT, "Home", ui.RoleTreeItem)
+	sbX0, sbX1 := int(homeTree.Bounds.X+homeTree.Bounds.W-24), int(homeTree.Bounds.X+homeTree.Bounds.W-10)
+	sb0Min, sb0Max, _ := verticalColorSpan(sbTT.Image(), sbX0, sbX1, 0, 320, cs.SecondaryContainer, 14)
+	sbRestH := float32(sb0Max - sb0Min + 1)
+
+	sbSelected = "alerts"
+	sbTT.Frame()
+	sbTT.Advance(48 * time.Millisecond)
+	stMin, stMax, stCnt := verticalColorSpan(sbTT.Image(), sbX0, sbX1, 0, 320, cs.SecondaryContainer, 14)
+	if stCnt == 0 || float32(stMax-stMin+1) <= sbRestH*1.35 {
+		t.Fatalf("NavigationSidebar Tree forward worm height = %d (cnt=%d), want > %.1f", stMax-stMin+1, stCnt, sbRestH*1.35)
+	}
+	sbTT.Advance(time.Second)
+	if sbTT.FramePending() {
+		t.Fatal("NavigationSidebar Tree worm did not settle")
+	}
+
+	sbSelected = "home"
+	sbTT.Frame()
+	sbTT.Advance(48 * time.Millisecond)
+	srMin, srMax, srCnt := verticalColorSpan(sbTT.Image(), sbX0, sbX1, 0, 320, cs.SecondaryContainer, 14)
+	if srCnt == 0 || float32(srMax-srMin+1) <= sbRestH*1.35 {
+		t.Fatalf("NavigationSidebar Tree backward worm height = %d (cnt=%d), want > %.1f", srMax-srMin+1, srCnt, sbRestH*1.35)
+	}
+	sbTT.Advance(time.Second)
+
+	// Switch to Rail projection and verify forward worm stretch there too.
+	sbExpanded = false
+	sbTT.Frame()
+	sbTT.Advance(time.Second)
+	homeRail := sidebarItemInfo(t, sbTT, "Home", ui.RoleTab)
+	sbrX0, sbrX1 := int(homeRail.Bounds.X+12), int(homeRail.Bounds.X+36)
+	sbr0Min, sbr0Max, _ := verticalColorSpan(sbTT.Image(), sbrX0, sbrX1, 0, 320, cs.SecondaryContainer, 14)
+	sbrRestH := float32(sbr0Max - sbr0Min + 1)
+	sbSelected = "alerts"
+	sbTT.Frame()
+	sbTT.Advance(48 * time.Millisecond)
+	sbrMidMin, sbrMidMax, sbrMidCnt := verticalColorSpan(sbTT.Image(), sbrX0, sbrX1, 0, 320, cs.SecondaryContainer, 14)
+	if sbrMidCnt == 0 || float32(sbrMidMax-sbrMidMin+1) <= sbrRestH*1.35 {
+		t.Fatalf("NavigationSidebar Rail worm height = %d (cnt=%d), want > %.1f", sbrMidMax-sbrMidMin+1, sbrMidCnt, sbrRestH*1.35)
+	}
+	sbTT.Advance(time.Second)
+	if sbTT.FramePending() {
+		t.Fatal("NavigationSidebar Rail worm did not settle")
 	}
 }

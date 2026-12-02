@@ -63,14 +63,13 @@ type (
 )
 
 type pillTabsIndicatorState struct {
-	x, w           float32
-	set            bool
-	builtRelX      float32
-	builtTabW      float32
-	builtListW     float32
-	paintedListX   float32
-	paintedListW   float32
-	paintedTab     ui.Rect
+	elastic      elasticIndicatorState
+	builtRelX    float32
+	builtTabW    float32
+	builtListW   float32
+	paintedListX float32
+	paintedListW float32
+	paintedTab   ui.Rect
 }
 
 type pillTabsMetrics struct {
@@ -222,10 +221,12 @@ func pillTabsPaletteOf(th *Theme, tone PillTabsTone, segmented, disabled bool) p
 }
 
 // PillTabs builds a Material Design 3 Expressive capsule tab bar on top of
-// ui.TabsBase: a full-pill tonal trough with a FastSpatial spring-animated
-// sliding active capsule, optional tab icons and count/dot badges, full
-// RoleTabList/RoleTab semantics, Arrow/Home/End keyboard navigation (skipping
-// disabled tabs and mirroring right-to-left), and Theme.Density scaling.
+// ui.TabsBase: a full-pill tonal trough with an Expressive dual-edge elastic
+// active capsule (leading edge FastSpatial, trailing edge DefaultSpatial,
+// swapping symmetrically on reversals and in RTL), optional tab icons and
+// count/dot badges, full RoleTabList/RoleTab semantics, Arrow/Home/End keyboard
+// navigation (skipping disabled tabs and mirroring right-to-left), and
+// Theme.Density scaling.
 //
 // On the first laid-out frame the active capsule snaps directly onto the
 // selected tab rather than sliding in from zero.
@@ -437,13 +438,10 @@ func buildPillTabs(c *ui.Context, items []TabItem, o PillTabsOptions, segmented 
 		relX := tabBox.X - listBox.X
 		targetW := tabBox.W
 		indicator.builtRelX, indicator.builtTabW, indicator.builtListW = relX, tabBox.W, listBox.W
-		if !indicator.set {
-			indicator.set = true
-			indicator.x = tabs.List.Jump(pillTabsIndXKey{}, relX)
-			indicator.w = tabs.List.Jump(pillTabsIndWKey{}, targetW)
+		if !indicator.elastic.set {
+			indicator.elastic.jump(tabs.List, pillTabsIndXKey{}, pillTabsIndWKey{}, relX, relX+targetW)
 		} else {
-			indicator.x = animateValue(tabs.List, pillTabsIndXKey{}, relX, th.Animation(motion.FastSpatial), reduce)
-			indicator.w = animateValue(tabs.List, pillTabsIndWKey{}, targetW, th.Animation(motion.FastSpatial), reduce)
+			indicator.elastic.step(tabs.List, th, pillTabsIndXKey{}, pillTabsIndWKey{}, relX, relX+targetW, reduce)
 		}
 
 		if o.Scrollable && *selected != *lastSelected {
@@ -478,7 +476,7 @@ func buildPillTabs(c *ui.Context, items []TabItem, o PillTabsOptions, segmented 
 				}
 			}
 		}
-	} else if !indicator.set {
+	} else if !indicator.elastic.set {
 		c.Invalidate()
 	}
 
@@ -510,9 +508,10 @@ func buildPillTabs(c *ui.Context, items []TabItem, o PillTabsOptions, segmented 
 		})
 	}
 
-	indX := indicator.x
-	indW := indicator.w
-	indReady := indicator.set
+	lo, hi := indicator.elastic.span()
+	indX := lo
+	indW := hi - lo
+	indReady := indicator.elastic.set
 	trackPad := m.trackPad
 	capsuleBorderW := pal.borderW
 
@@ -530,13 +529,15 @@ func buildPillTabs(c *ui.Context, items []TabItem, o PillTabsOptions, segmented 
 			return
 		}
 		capH := max(r.H-2*trackPad, 0)
-		capW := min(max(indW, 0), max(r.W-indX-trackPad, 0))
+		left := max(indX, trackPad)
+		right := min(indX+indW, max(r.W-trackPad, trackPad))
+		capW := max(right-left, 0)
 		if capW <= 0 || capH <= 0 {
 			return
 		}
-		rad := capH / 2
+		rad := min(capH/2, capW/2)
 		capRect := ui.Rect{
-			X: r.X + indX,
+			X: r.X + left,
 			Y: r.Y + trackPad,
 			W: capW,
 			H: capH,
