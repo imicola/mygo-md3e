@@ -76,6 +76,7 @@ func (a *appState) monitorBentoGrid(c *ui.Context) {
 	th := md3e.CurrentTheme(c)
 	cs := th.Colors
 	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
+	noGlow := false
 
 	md3e.BentoGrid(c, func() {
 		// 1. Hero Engine Control Card (2x1 BentoSpan)
@@ -90,6 +91,7 @@ func (a *appState) monitorBentoGrid(c *ui.Context) {
 			Badge:      "Live",
 			BadgeTone:  md3e.TonePrimary,
 			Pulsing:    a.mon.running && !reduce,
+			AccentGlow: &noGlow,
 			Value:      a.mon.downSpeedText,
 			Unit:       "MB/s",
 			Secondary:  a.mon.downPeakText,
@@ -97,8 +99,11 @@ func (a *appState) monitorBentoGrid(c *ui.Context) {
 			Sparkline: &charts.AreaSparklineOptions{
 				Ring:         a.mon.downRing,
 				Color:        downToneCol,
+				Height:       74,
+				StrokeWidth:  2.4,
+				Glow:         &noGlow,
 				ShowEndDot:   true,
-				BaselineZero: true,
+				BaselineZero: false,
 				Curve:        charts.CurveSmooth,
 				Label:        "Download throughput trend",
 			},
@@ -112,6 +117,7 @@ func (a *appState) monitorBentoGrid(c *ui.Context) {
 			IconTone:   md3e.ToneTertiary,
 			Badge:      "Uplink",
 			BadgeTone:  md3e.ToneTertiary,
+			AccentGlow: &noGlow,
 			Value:      a.mon.upSpeedText,
 			Unit:       "MB/s",
 			Secondary:  a.mon.upPeakText,
@@ -119,8 +125,11 @@ func (a *appState) monitorBentoGrid(c *ui.Context) {
 			Sparkline: &charts.AreaSparklineOptions{
 				Ring:         a.mon.upRing,
 				Color:        upToneCol,
+				Height:       74,
+				StrokeWidth:  2.4,
+				Glow:         &noGlow,
 				ShowEndDot:   true,
-				BaselineZero: true,
+				BaselineZero: false,
 				Curve:        charts.CurveSmooth,
 				Label:        "Upload throughput trend",
 			},
@@ -135,48 +144,6 @@ func (a *appState) monitorBentoGrid(c *ui.Context) {
 }
 
 func (a *appState) heroEngineCard(c *ui.Context, th *md3e.Theme, cs tokens.ColorScheme, reduce bool) {
-	fromCol := cs.PrimaryContainer.MixOklab(cs.SurfaceContainerHigh, 0.20)
-	if th.Dark {
-		fromCol = cs.PrimaryContainer.MixOklab(cs.SurfaceContainerHigh, 0.36)
-	}
-	gradient := ui.LinearGradient{
-		From:  fromCol,
-		To:    cs.SurfaceContainerHigh,
-		Angle: 126,
-		Oklab: true,
-	}
-	orbA := float32(0.16)
-	orbB := float32(0.11)
-	if th.Dark {
-		orbA = 0.22
-		orbB = 0.14
-	}
-	backdrop := func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 || r.H <= 0 {
-			return
-		}
-		s1 := [3]ui.GradientStop{
-			{Color: cs.Primary.Alpha(orbA), At: 0},
-			{Color: cs.Primary.Alpha(orbA * 0.35), At: 0.48},
-			{Color: cs.Primary.Alpha(0), At: 1},
-		}
-		p.FillRadialGradient(r, ui.RadialGradient{
-			Stops:  s1[:],
-			Center: ui.Point{X: 0.86, Y: 0.16},
-			Oklab:  true,
-		}, 0)
-		s2 := [3]ui.GradientStop{
-			{Color: cs.Tertiary.Alpha(orbB), At: 0},
-			{Color: cs.Tertiary.Alpha(orbB * 0.35), At: 0.45},
-			{Color: cs.Tertiary.Alpha(0), At: 1},
-		}
-		p.FillRadialGradient(r, ui.RadialGradient{
-			Stops:  s2[:],
-			Center: ui.Point{X: 0.92, Y: 0.86},
-			Oklab:  true,
-		}, 0)
-	}
-
 	status, tone := "Engine Paused", md3e.ToneNeutral
 	if a.mon.running {
 		status, tone = "Proxy Active", md3e.ToneSuccess
@@ -256,16 +223,15 @@ func (a *appState) heroEngineCard(c *ui.Context, th *md3e.Theme, cs tokens.Color
 			})
 		})
 	}, md3e.CardOptions{
-		Variant:        md3e.CardFilled,
-		Padding:        16,
-		ShapeScale:     tokens.ShapeExtraLarge,
-		LinearGradient: &gradient,
-		Backdrop:       backdrop,
+		Variant:    md3e.CardElevated,
+		Padding:    16,
+		ShapeScale: tokens.ShapeExtraLarge,
 	})
 	md3e.BentoSpan(card, 2, 1)
 }
 
 func (a *appState) memoryFootprintCard(c *ui.Context, th *md3e.Theme, cs tokens.ColorScheme) {
+	noGlow := false
 	mem := a.mon.mem
 	segments := []charts.StackedSegment{
 		{
@@ -295,6 +261,7 @@ func (a *appState) memoryFootprintCard(c *ui.Context, th *md3e.Theme, cs tokens.
 		IconTone:   md3e.TonePrimary,
 		Badge:      mem.gcText,
 		BadgeTone:  md3e.ToneSecondary,
+		AccentGlow: &noGlow,
 		Value:      mem.heapText,
 		Unit:       "Go Heap",
 		Secondary:  mem.sysText,
@@ -331,6 +298,7 @@ func (a *appState) memoryFootprintCard(c *ui.Context, th *md3e.Theme, cs tokens.
 }
 
 func (a *appState) dnsHealthCard(c *ui.Context, cs tokens.ColorScheme, reduce bool) {
+	noGlow := false
 	card := charts.MetricCard(c.Key("metric-dns"), charts.MetricCardOptions{
 		Title:      "DNS Cache Hit Rate",
 		Subtitle:   "DoH + Fake-IP resolver pool",
@@ -338,6 +306,7 @@ func (a *appState) dnsHealthCard(c *ui.Context, cs tokens.ColorScheme, reduce bo
 		IconTone:   md3e.ToneTertiary,
 		Badge:      a.mon.dnsQPSText,
 		BadgeTone:  md3e.ToneSuccess,
+		AccentGlow: &noGlow,
 		Value:      a.mon.dnsHitText,
 		Unit:       "hit ratio",
 		Secondary:  "3 upstream DoH nodes",

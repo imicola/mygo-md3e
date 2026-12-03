@@ -236,8 +236,8 @@ func newMonitorState() *monitorState {
 		rng:           0x9e3779b97f4a7c15,
 		tunEnabled:    true,
 		fakeIPEnabled: true,
-		downRing:      charts.NewRingBuffer(72),
-		upRing:        charts.NewRingBuffer(72),
+		downRing:      charts.NewRingBuffer(48),
+		upRing:        charts.NewRingBuffer(48),
 		dnsHitRate:    0.884,
 		dnsQPS:        342,
 		selectedRow:   -1,
@@ -249,11 +249,11 @@ func newMonitorState() *monitorState {
 	m.connSortBy = []ui.SortOrder{m.connSort}
 	m.dnsSortBy = []ui.SortOrder{m.dnsSort}
 
-	// Pre-fill 72 smooth baseline samples so initial render is immediately rich.
-	for i := range 72 {
-		phase := float64(i) * 0.22
-		down := 62 + 34*math.Sin(phase) + 14*math.Cos(phase*1.7)
-		up := 18 + 9*math.Cos(phase*0.85) + 4*math.Sin(phase*1.9)
+	// Pre-fill 48 dynamic baseline samples with pronounced peaks and valleys.
+	for i := range 48 {
+		phase := float64(i)*0.34 + 0.9
+		down := 62 + 38*math.Sin(phase) + 18*math.Cos(phase*1.85)
+		up := 21 + 12*math.Cos(phase*0.95) + 6*math.Sin(phase*2.1)
 		m.pushTrafficSample(down, up)
 	}
 	m.ensureScale(scale10K)
