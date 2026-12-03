@@ -1,65 +1,136 @@
-# mygo-md3e
+<div align="center">
 
-English | [简体中文](README.zh-CN.md)
+<h1>mygo-md3e</h1>
 
-**mygo-md3e** is a pure-Go **Material Design 3 Expressive (MD3E)** native component library built on top of [MyGo](https://github.com/egoist/mygo)'s GPU-rendered `ui` toolkit (`github.com/egoist/mygo/ui`). Every component is drawn directly in Go with zero HTML, zero WebView, and zero cgo, running from a single codebase on desktops (macOS, Windows, Linux) and in browsers (`GOOS=js GOARCH=wasm`).
+<p><strong>纯 Go · 零 HTML / 零 WebView / 零 CGO 的 Material Design 3 Expressive 原生 GPU 组件库</strong></p>
 
-## Highlights
+<p>
+  基于 <a href="https://github.com/egoist/mygo">MyGo</a> 原生 <code>ui</code> 工具包构建 · 同一份 Go 代码直出 Windows / macOS / Linux 桌面端与浏览器 WebAssembly
+</p>
+<!-- 核心状态与版本胶囊 -->
 
-- **Pure Go (`CGO_ENABLED=0`)**: Compiles and passes tests without cgo, with verified cross-compilation for `linux/amd64`, `darwin/arm64`, and `js/wasm`.
-- **Full MD3E Design System (`tokens`)**: HCT / CAM16 color space, `TonalPalette`, 7 `DynamicScheme` variants (`TonalSpot`, `Expressive`, `Vibrant`, `Neutral`, `Monochrome`, `Fidelity`, `Content`), dual `SurfaceStyle` (`SurfaceTonal` default / `SurfaceNeutral` low-chroma clean desktop surfaces), 3 contrast tiers with quantized sRGB contrast closure, 45+ semantic color roles, 10 shape scales, XS–XL size tiers, 15 standard + 15 emphasized typography styles, and 6 elevation levels.
-- **Physics-Driven Spring Motion (`motion`)**: 12 Expressive and Standard spring presets (Spatial & Effects) converting MD3E damping ratio $\zeta$ and stiffness $k$ to MyGo's viscous damping coefficient $c = 2\zeta\sqrt{k}$ (`Mass = 1`), with Oklab interpolation for effect tokens.
-- **35 Expressive Shapes & Bidirectional Morphing (`shape`)**: Built-in `RoundedPolygon` primitives (`Circle` through `Heart`) and bijective cubic Bézier morphing rendered and clipped via `ui.Path`.
-- **Zero-Bloat Vector Symbol Library (`symbols`)**: 252 rounded 24×24 vector symbols across 7 functional domains with zero `init()` or global registries for verified per-icon dead-code elimination; `symbols.<Name>.Draw` plugs directly into any `md3e.IconDraw` slot.
-- **Rich Component Suite (`md3e`)**: Action buttons, shape-morphing buttons (`ShapeButton` / `MorphIconButton`), split buttons, button groups, FABs & FAB menus, floating toolbars & app bars, selection controls, sliders, chips, text fields, shape-morphing loading indicators, wavy progress bars, tooltips, snackbars, cards, `SwitchCard`/`ActionTile`, segmented & virtualized lists (`VirtualList`, `DataTable`), navigation bar/rail/drawer, `TreeView`, responsive `Breadcrumb`, `Pagination`, underline & pill/segmented tabs, `Tag`/`StatusPill`/`Avatar`/`Skeleton`/`EmptyState`/`Banner`, carousels, dialogs, bottom sheets, menus, date/time pickers, desktop `WindowTitleBar`, and adaptive layouts.
-- **Zero-Bloat Dead-Code Elimination**: No package-level `init()` component or icon registries—applications only link the components and built-in vector icons they actually reference.
-- **Accessible, RTL-Ready, Headless-Testable**: Built over `ui.*Base` primitives with keyboard navigation, `ReduceMotion` frame-settling, right-to-left mirroring, and deterministic `ui.NewTester` + `ui/golden` verification.
+<p>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27.3%2B-00ADD8?style=flat&logo=go&logoColor=white" alt="Go 1.27.3+" /></a>
+  <a href="https://github.com/imicola/mygo-md3e/releases"><img src="https://img.shields.io/badge/Version-v0.2.0-4A5D7A?style=flat&logo=github&logoColor=white" alt="v0.2.0" /></a>
+  <img src="https://img.shields.io/badge/Pure_Go-CGO__ENABLED%3D0-2E7358?style=flat" alt="Pure Go CGO_ENABLED=0" />
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WASM-334155?style=flat" alt="Platform Support" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat" alt="MIT License" /></a>
+</p>
+
+<!-- 设计系统与架构能力胶囊 -->
+<p>
+  <img src="https://img.shields.io/badge/Design_System-Material_3_Expressive-475569?style=flat" alt="Material 3 Expressive" />
+  <img src="https://img.shields.io/badge/Color-HCT%20%2F%20CAM16%20%C2%B7%207%20Variants%20%C2%B7%20SurfaceNeutral-4A5D7A?style=flat" alt="HCT Color Engine" />
+  <img src="https://img.shields.io/badge/Motion-12%20Physics%20Springs%20(%CE%B6%20%E2%86%92%20c)-374151?style=flat" alt="12 Physics Springs" />
+  <img src="https://img.shields.io/badge/Shapes-35%20Polygons%20%26%20Morph-52525B?style=flat" alt="35 Shapes & Morph" />
+  <img src="https://img.shields.io/badge/Symbols-252%20Zero--Bloat%20Icons-3F51B5?style=flat" alt="252 Symbols" />
+  <img src="https://img.shields.io/badge/Linking-Zero--Bloat%20DCE-1E293B?style=flat" alt="Zero-Bloat DCE" />
+</p>
+
+<p>
+  <strong>简体中文</strong> ·
+  <a href="README.en.md">English</a> ·
+  <a href="#组件全景">组件全景</a> ·
+  <a href="#旗舰实景展示">实景示例</a> ·
+  <a href="#基于-mygo-md3e-构建的开源项目">生态案例</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#完整组件与-api-目录">组件目录</a> ·
+  <a href="docs/architecture.md">架构文档</a> ·
+  <a href="docs/md3e-spec.md">设计规格</a>
+</p>
+</div>
 
 ---
 
-## Requirements & Installation
+**mygo-md3e** 是构建在 [MyGo](https://github.com/egoist/mygo) 原生 GPU UI 工具包（`github.com/egoist/mygo/ui`）之上的 **Material Design 3 Expressive (MD3E)** 原生组件库。所有组件均由 Go 直接绘制，**不依赖 HTML、不嵌套 WebView、无需 CGO（`CGO_ENABLED=0`）**，从色彩科学、物理弹簧、有机几何到桌面级数据表格与文档扩展，提供全套原生体验。
 
-- **Go 1.27.3+** (aligned with `github.com/egoist/mygo`).
-- Depends directly on upstream `github.com/egoist/mygo` (`v0.10.1-0.20261126131133-611bbf74402f`), with no local checkout or `replace` directive required.
+---
 
-Install into an existing Go module:
+## 组件全景
+
+<div align="center">
+  <img src="docs/assets/components-showcase.png" width="100%" alt="mygo-md3e Material Design 3 Expressive 组件全景展示图" />
+  <p><sub>由 <code>mygo-md3e</code> + <code>ui.NewTester</code> 无头 GPU 管线原生渲染导出（<code>tokens.Neutral</code> + <code>tokens.SurfaceNeutral</code> 中性色阶桌面主题）· 涵盖 <code>tokens</code>、<code>motion</code>、<code>shape</code>、<code>symbols</code>、核心 <code>md3e</code> 组件以及 <code>charts</code> / <code>media</code> / <code>docview</code> 扩展子包</sub></p>
+</div>
+
+---
+
+## 核心特性
+
+| 维度 | 工程特性与亮点 |
+| --- | --- |
+| **纯 Go 原生交付** | 全量代码在 `CGO_ENABLED=0` 下通过编译与测试，零 HTML / WebView 依赖，支持交叉编译至 `windows`、`linux/amd64`、`darwin/arm64` 与浏览器 `js/wasm`。 |
+| **科学色彩与中性桌面表面** | 完整实现 HCT / CAM16 色彩空间、`TonalPalette`、7 种 `DynamicScheme` Variant、3 档 Contrast 量化 sRGB 对比度闭环与 45+ 语义色；提供 **`tokens.SurfaceNeutral`**（低色度中性表面 `N <= 2`、`NV <= 3`）与 `ThemeFromColorScheme` 精确色板透传。 |
+| **物理弹簧与分层编排** | 内置 12 组 Expressive / Standard 弹簧预设（Spatial & Effects），精确完成无量纲阻尼比 $\zeta$ 到 MyGo 物理阻尼系数 $c = 2\zeta\sqrt{k}$（$m = 1$）的换算；Effects 启用 Oklab 插值，配合 L1–L5 分层编排与 `ReduceMotion` 零多余帧收敛。 |
+| **35 种表现力形状与变形** | 内置 `Circle` 至 `Heart` 共 35 种 `RoundedPolygon` 几何基元与双向 Cubic Bézier Morph，绘制、裁切、StateLayer 与指针起点 Ripple 共享同一轮廓路径。 |
+| **单图标级零膨胀裁剪** | 全部包零 `init()` 全局注册表，内置 252 个 24×24 圆角矢量符号（`symbols`）支持单图标级死代码消除（DCE）；媒体、图表、文档、编辑器主题桥接隔离于独立子包，按需引入零负担。 |
+| **无障碍、RTL 与无头可测** | 构建在 `ui.*Base` 原语之上，开箱即支持键盘焦点与快捷键、`ReduceMotion`、`ui.RightToLeft` 镜像，以及基于 `ui.NewTester` 虚拟时钟和 `ui/golden` 的确定性自动化测试。 |
+
+---
+
+## 旗舰实景展示
+
+仓库内置 4 个可立即运行的桌面与组件展示示例。其中 `examples/workbench` 集成了无框 `WindowTitleBar`、`AppShell`、`NavigationSidebar`、`TabStrip`、`SideSheet`、`CommandPalette`、`FindBar`、`ToastStack`、`charts`、`media`、`docview` 与 10K–100K 行虚拟化 `DataTable`：
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="50%">
+        <img src="docs/assets/workbench-light.png" alt="Workbench 浅色 SurfaceNeutral 展示" />
+        <br />
+        <sub><strong>Light · SurfaceNeutral</strong> — 净白中性表面与实时监控仪表盘</sub>
+      </td>
+      <td align="center" width="50%">
+        <img src="docs/assets/workbench-dark.png" alt="Workbench 深色 Nebula SurfaceNeutral 展示" />
+        <br />
+        <sub><strong>Dark · Nebula SurfaceNeutral</strong> — 低色度深色工作台与多维图表</sub>
+      </td>
+    </tr>
+  </table>
+</div>
+
+| 示例程序 | 定位与覆盖内容 | 运行命令 |
+| --- | --- | --- |
+| [`examples/workbench`](examples/workbench) | **旗舰无框多工作区工作台**：`Monitor`（实时吞吐曲线、Go 堆内存自检、100K 虚拟表）、`Media`（封面取色、灯箱、音视频播放器）、`Docs`（树形目录、流式 Markdown、大纲联动）与 `Settings` | `CGO_ENABLED=0 go run ./examples/workbench` |
+| [`examples/gallery`](examples/gallery) | **全量交互式组件画廊**：基于 `ui.Router` 的 9 页展示，支持实时切换 Seed、Variant、Contrast、Light/Dark、MotionScheme、`ReduceMotion` 与 RTL | `CGO_ENABLED=0 go run ./examples/gallery` |
+| [`examples/desktop-demo`](examples/desktop-demo) | **PulseDesk 紧凑桌面控制中心**：展示 `WindowTitleBar`、三档密度、`ListDetailPane`、`SupportingPane`、`BentoGrid` 与 `ShapeButton` / `PillTabs` / `StatusPill` | `CGO_ENABLED=0 go run ./examples/desktop-demo` |
+| [`examples/m2-demo`](examples/m2-demo) | **M1–M2 核心基元实验室**：针对 `tokens`、`motion` 与 `shape` 的独立模块化预览 | `cd examples/m2-demo && CGO_ENABLED=0 go run .` |
+
+---
+
+## 基于 mygo-md3e 构建的开源项目
+
+### [Glassous/BetterHRBUST](https://github.com/Glassous/BetterHRBUST) — 自制的哈尔滨理工大学教务在线网页客户端
+
+<p>
+  <a href="https://github.com/Glassous/BetterHRBUST"><img src="https://img.shields.io/badge/GitHub-Glassous%2FBetterHRBUST-181717?style=flat&logo=github&logoColor=white" alt="Glassous/BetterHRBUST" /></a>
+  <a href="https://github.com/Glassous/BetterHRBUST/tree/main/desktop"><img src="https://img.shields.io/badge/Desktop-Pure_Go_%2B_mygo--md3e_v0.2.0-4355B9?style=flat&logo=go&logoColor=white" alt="Desktop mygo-md3e" /></a>
+  <a href="https://github.com/Glassous/BetterHRBUST/releases"><img src="https://img.shields.io/badge/Release-Windows%20%7C%20macOS%20%7C%20Linux-334155?style=flat" alt="Cross Platform Releases" /></a>
+  <a href="https://github.com/Glassous/BetterHRBUST/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-2E7358?style=flat" alt="MIT License" /></a>
+</p>
+
+**[BetterHRBUST](https://github.com/Glassous/BetterHRBUST)** 是为哈尔滨理工大学教务在线（URP）打造的现代跨平台工作台（覆盖 Web / 油猴 / 桌面端 / Android / TUI 五端同源）。其原生桌面客户端（[`desktop/`](https://github.com/Glassous/BetterHRBUST/tree/main/desktop)）基于 **纯 Go + [MyGo](https://github.com/egoist/mygo) + `mygo-md3e v0.2.0`** 构建，实现了零 CGO、无 Node / Rust 运行时的跨平台原生桌面交付：
+
+- **桌面骨架与抽屉编排**：使用 `md3e.AppShell`（`SidebarToTop`）搭配自适应 `md3e.WindowSizeClassOf` 响应式布局，并以 `md3e.SideSheet` 承载可调节宽度的「AI 学业助手」侧栏抽屉。
+- **动态主题与像素级对齐**：结合 `md3e.AnimatedThemeScope`、`md3e.ThemeFromSeed` 与 `md3e.ThemeFromColorScheme`，支持 `#4355B9` 品牌靛蓝、莫奈图片取色及 `#F5F6FA` 冷白 / `#0E1117` 深空暗色方案与 Android Jetpack Compose 端保持视觉对齐。
+- **真实教务能力与全平台分发**：直连教务在线解析课表、五分制 GPA 与学位绩点、培养方案、考试倒计时与空教室，并与终端界面 / `BetterHRBUSTCLI` 共用 `storage.json`，通过 CI 分发 Windows 安装包/便携包、macOS `dmg`/`pkg` 与 Linux `deb`/`rpm`。
+
+> 如果你也在使用 `mygo-md3e` 构建开源应用或桌面工具，欢迎提交 Issue 或 PR 将项目展示在这里。
+
+---
+
+## 快速开始
+
+### 环境要求与安装
+
+- **Go 1.27.3+**（与上游 `github.com/egoist/mygo` 对齐）。
+- 直接依赖上游 `github.com/egoist/mygo`（`v0.10.1-0.20261126131133-611bbf74402f`），克隆或引入模块后无需任何本地 `replace` 配置。
 
 ```sh
 go get github.com/imicola/mygo-md3e@latest
 ```
 
----
-
-## Quick Start
-
-### Run the Interactive Gallery
-
-`examples/gallery` is an interactive multi-page `ui.Router` showcase covering every package and component, with a collapsible `NavigationRail` and live controls for Seed Color, Variant, Contrast, Light/Dark, Motion Scheme, `ReduceMotion`, and RTL:
-
-```sh
-CGO_ENABLED=0 go run ./examples/gallery
-```
-
-`examples/desktop-demo` is PulseDesk, a compact desktop workbench that pairs the M9 shell (`WindowTitleBar`, density profiles, adaptive list/detail and supporting panes, Bento grid) with the M10 expressive layer (`ShapeButton`/`MorphIconButton`, `PillTabs`/`SegmentedTabs`, tags, status pills, avatars, skeletons, empty states, banners) and the zero-bloat `symbols` pack:
-
-```sh
-CGO_ENABLED=0 go run ./examples/desktop-demo
-```
-
-`examples/workbench` is the Phase 2 multi-scenario workbench pairing `WindowTitleBar`, `AdaptiveScaffold`, `AnimatedThemeScope`, `charts`, `media`, `docview`, and virtualized `DataTable`—including the M15.3.a live traffic & Go process memory monitor dashboard (10K–100K virtualized Connection and DNS rows), the M15.3.b Media & Gallery Studio (`tokens.SeedFromImage` / `PaletteFromImage` cover theming, polygon-masked `md3e.Image` gallery, `ImageLightbox`, `AudioPlayerCard`, `MiniPlayer`, `VideoPlayer`, and `SupportingPane` play queue), and the M15.3.c Docs & Knowledge Workbench (`TreeView` directory explorer, `Breadcrumb`, `docview.Markdown` / `docview.MarkdownStream`, semantic GFM `Callout`s, syntax-highlighted `CodeBlock`s, interactive task checklists, and scroll-linked `docview.Outline`):
-
-```sh
-CGO_ENABLED=0 go run ./examples/workbench
-```
-
-The earlier M1–M2 interactive preview (`tokens`, `motion`, `shape`) is also available as a standalone module under `examples/m2-demo`:
-
-```sh
-cd examples/m2-demo
-CGO_ENABLED=0 go run .
-```
-
-### Minimal Hello MD3E
+### 最小 Hello MD3E 示例
 
 ```go
 package main
@@ -71,6 +142,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	md3e "github.com/imicola/mygo-md3e"
+	"github.com/imicola/mygo-md3e/symbols"
 	"github.com/imicola/mygo-md3e/tokens"
 )
 
@@ -82,7 +154,11 @@ type app struct {
 
 func (a *app) view(c *ui.Context) {
 	if a.theme == nil {
-		a.theme = md3e.ThemeFromSeed(md3e.DefaultSeedColor)
+		a.theme = md3e.ThemeFromSeed(ui.Hex("#4A5D7A"), md3e.ThemeOptions{
+			Variant:      tokens.TonalSpot,
+			SurfaceStyle: tokens.SurfaceNeutral,
+			Density:      tokens.DensityDesktop,
+		})
 	}
 	md3e.ThemeScope(c, a.theme, func() {
 		cs := a.theme.Colors
@@ -93,7 +169,10 @@ func (a *app) view(c *ui.Context) {
 				Label:   "Name",
 			})
 			md3e.Switch(c.Key("notify"), &a.notify, md3e.SwitchOptions{Label: "Notifications"})
-			if md3e.Button(c.Key("greet"), "Greet", md3e.ButtonOptions{Variant: md3e.ButtonFilled}).Clicked() {
+			if md3e.Button(c.Key("greet"), "Greet", md3e.ButtonOptions{
+				Variant:     md3e.ButtonFilled,
+				LeadingIcon: symbols.Check.Draw,
+			}).Clicked() {
 				log.Println("Hello,", a.name)
 			}
 		})
@@ -116,297 +195,99 @@ func main() {
 }
 ```
 
-Key conventions:
+### 关键开发约定
 
-1. Every component takes `c *ui.Context` as its first parameter and binds state via pointers (`*bool`, `*float64`, `*int`, `*string`, `*time.Time`), applying user input during construction.
-2. Call `c.Key(...)` before constructing stateful controls (`TextField`, `Switch`, `Slider`, etc.), and call `e.Key(...)` on containers before reading element state or calling `ui.Local`.
-3. `md3e.ThemeScope` bridges `ui.Themed`, so overlays opened via `ui.Overlay` (`AlertDialog`, `BottomSheet`, `DropdownMenu`, `DatePicker`, `SnackbarHost`, etc.) inherit the active theme.
-4. `ThemeScope` defaults to content height. When used as the full-window root wrapper around `.Fill()` or `.Grow(1)` scroll containers, chain `.Fill()` on `ThemeScope` (as shown above); omit `.Fill()` for nested cards or partial sections.
-5. Pass `SurfaceStyle: tokens.SurfaceNeutral` in `md3e.ThemeOptions` (or `tokens.DynamicSchemeOptions`) for clean low-chroma neutral desktop surfaces (`N <= 2`, `NV <= 3`) while preserving full variant accent palettes; the zero value `tokens.SurfaceTonal` keeps canonical MD3 tonal surfaces.
+1. **单帧即时构建与指针绑定**：所有组件首参数均为 `c *ui.Context`，业务状态通过指针传入（`*bool`、`*float64`、`*int`、`*string`、`*time.Time`），禁止持久化保存 `ui.Element` 或 `*ui.Context`。
+2. **Key 顺序要求**：有状态控件必须在构造前调用 `c.Key(...)` 指定唯一 Key；容器在读取状态或调用 `ui.Local` 前调用 `e.Key(...)`。
+3. **主题桥接与整窗填充**：`md3e.ThemeScope` 会同步桥接 `ui.Themed`，内部通过 `ui.Overlay` 弹出的 Dialog / Sheet / Menu / Picker / Snackbar 自动继承同一主题；作为整窗根容器包装 `.Fill()` / `.Grow(1)` 内容时请在其后链式调用 `.Fill()`。
+4. **中性桌面表面与精准色板**：传入 `SurfaceStyle: tokens.SurfaceNeutral` 可启用低色度中性桌面表面并保留原强调色；若需与既有设计系统 1:1 对齐固定色值，请使用 `md3e.ThemeFromColorScheme(cs, opts...)`。
+5. **物理弹簧换算**：请始终通过 `motion` 包构造弹簧动画（`motion.SpecOf` / `motion.Resolve`），勿手写裸 `ui.SpringOptions{Damping: ζ}`（MyGo 的 `Damping` 为物理阻尼系数 $c = 2\zeta\sqrt{k}$）。
 
 ---
 
-## Architecture & Package Layout
+## 架构分层与包结构
 
 ```text
 .
-├── tokens/            # HCT/CAM16 color science, TonalPalette, DynamicScheme, shape/type/elevation/size tokens
-├── motion/            # Expressive & Standard spring physics (ζ -> c conversion, 12 motion tokens)
-├── shape/             # RoundedPolygon primitives, 35 built-in MD3E shapes, bijective cubic Bézier Morph
-├── symbols/           # 252 zero-bloat rounded 24x24 vector symbols (per-icon DCE, Draw matches IconDraw)
-├── internal/mdicon/   # Zero-registry 24x24 vector icons used by library chrome
-├── theme.go           # Theme (with Density & MonoFont), ThemeFromSeed, ThemeFromColorScheme, DefaultTheme, ThemeScope, CurrentTheme
-├── surface.go         # Surface container, tonal elevation, shadows, Hairline, gradients, Backdrop slot
-├── typography.go      # Text, TextWith, BodyText/LabelText/TitleText/HeadlineText/DisplayText, TabularNums, TruncateMode, ApplyTypeStyle, TypeStyleOf
-├── ripple.go          # AttachStateLayer, AttachRipple (DrawOver state tracking + pointer-origin ripples)
-├── button.go …        # Actions & bars: Button, IconButton, ButtonGroup, SplitButton, FAB, FABMenu, FloatingToolbar, AppBar
-├── switch.go …        # Selection & inputs: Switch, Checkbox, Radio, Slider, RangeSlider, Chips, TextField, TextArea
-├── search.go          # SearchField & SearchBar (shared editing, two-stage Escape, clear & ranked L2 suggestions)
-├── select.go          # Select[T comparable] (generic dropdown, non-indexed groups, disabled skip, Unicode type-ahead)
-├── combobox.go        # Combobox (strict draft isolation/blur rollback), Autocomplete & TokenField (Query/snapshot OnChanged)
-├── disclosure.go      # Collapsible & Accordion (SingleOpen, focus evacuation, AccessHidden & theme ReduceMotion fallback)
-├── form.go            # Form (>=600/<600 responsive layout & Dirty bar), FormField & SettingsGroup
-├── numberinput.go     # NumberInput & Stepper (*float64 range bounds, TabularNums, hold-repeat & units)
-├── editabletext.go    # EditableText (ui.EditableText wrapper with inline rename & list F2 focus return)
-├── colorpicker.go     # ColorPicker & ColorWell (ui.ColorPicker HSVA/Hex + 5-stop HCT tonal swatches & L2 Popover)
-├── popover.go         # Popover (ui.PopoverBase wrapper, per-instance host key, nested exit cascade & L2 Flip motion)
-├── sidesheet.go       # SideSheet (Standard push spring animation & SplitSecond inline resizing with Modal L3 auto-downgrade, sticky Header/Footer, DisableScroll/DisablePadding & focus return)
-├── kbd.go             # KeyChord, FormatKeyChord & non-interactive Kbd shortcut cap
-├── commandpalette.go  # CommandPalette (per-window stack, 4-key stable sort, rune-level RichText highlights)
-├── findbar.go         # FindBar (isolated ui.FindBar wrapper, CaseSensitive/Regex validation & Replace row)
-├── toast.go           # ToastStack (3-visible stack, RTL/physical corner anchors, semantic contrast) & PostSnackbar adapter
-├── loading.go …       # Feedback & progress: LoadingIndicator, Linear/Circular/Wavy Progress, Badge, Tooltip, Snackbar
-├── card.go …          # Containers, navigation & overlays: Card, Divider, List, NavBar/Rail/Drawer, Tabs, Carousel, Dialog, Sheet, Menu
-├── datepicker.go      # DatePicker (Docked / Modal) & DateRangePicker
-├── timepicker.go      # TimePicker (Dial / Input, 12h / 24h)
-├── shell.go           # Desktop WindowTitleBar & WindowController
-├── appshell.go        # AppShell (shared Grid shell layout core, SetZoom, Vibrancy fallback)
-├── adaptive.go        # WindowSizeClass, AdaptiveScaffold, ListDetailPane, SupportingPane, BentoGrid/BentoSpan
-├── navsidebar.go      # NavigationSidebar (TreeBase expanded / IconOnly rail / Compact bottom bar + Header/Footer + elastic vertical accent bar)
-├── actiontoolbar.go   # ActionToolbar (ui.Toolbar roving focus & overflow menu)
-├── statusbar.go       # StatusBar (desktop bottom bar with discrete RoleStatus announcements)
-├── routerview.go      # RouterView, HistoryButtons & Link (ui.Router bridge)
-├── tabstrip.go        # TabStrip (desktop multi-doc tabs: pinned partition, middle-click, drag reorder & detach)
-├── shapebutton.go     # ShapeButton, MorphIconButton, IconBadge
-├── pilltabs.go        # PillTabs & SegmentedTabs (Expressive elastic worm capsule indicator)
-├── status.go          # SemanticTone, Tag, StatusPill, Avatar
-├── tiles.go           # SwitchCard & ActionTile
-├── feedback_extra.go  # Skeleton, EmptyState, Banner
-├── virtuallist.go     # VirtualList (ui.List virtualization + DrawOver state layers & ripples)
-├── gridview.go        # GridView (ui.GridView 100K virtualized card grid, 2D arrow navigation & reorder)
-├── datatable.go       # DataTable, DataTableCellText, ApplyDataTableMenuActions (ui.Table wrapper)
-├── outlinetable.go    # OutlineTable[K] (generic ui.OutlineTable hierarchical multi-column tree table)
-├── treeview.go        # TreeView (ui.TreeBase wrapper + indent guides & spring disclosure)
-├── breadcrumb.go      # Breadcrumb (responsive path bar + MoreHoriz overflow dropdown menu)
-├── pagination.go      # Pagination (1-based pill bar + TabularNums & window ellipsis folding)
-├── dropzone.go        # DropZone[T], FileDropZone & PaintDropInsertionLine (typed in-app & OS file drop targets)
-├── image.go           # Local/SVG Image with shape clipping, smooth fade-in, Skeleton & retry slots
-├── media/             # Optional extension subpackage: NetImage, ImageLightbox, VideoPlayer, AudioPlayerCard, MiniPlayer
-├── charts/            # Optional extension subpackage: RingBuffer, AreaSparkline, StackedProgress, MetricCard, LineChart, BarChart, DonutChart
-├── docview/           # Optional extension subpackage: Markdown, MarkdownStream, CodeBlock, Callout, State, Outline
-├── codeview/          # Optional extension subpackage: ThemeFromMD3E, FontFromMD3E, ScrollbarFromMD3E, ApplyToEditor, ApplyToDiff
-├── docs/              # Architecture guide & MD3E specification baseline
-└── examples/
-    ├── gallery/       # Full interactive showcase application (including Workspace & Motion Choreography labs)
-    ├── desktop-demo/  # PulseDesk compact desktop workstation example
-    ├── workbench/     # Flagship borderless multi-workspace app (Nebula SurfaceNeutral + Monitor / Media / Docs / Settings)
-    └── m2-demo/       # Standalone M1–M2 tokens/motion/shape preview module
+├── tokens/            # HCT/CAM16 色彩引擎、TonalPalette、DynamicScheme、封面取色与形状/排版/密度令牌
+├── motion/            # Expressive / Standard 物理弹簧系统（ζ -> c 换算与 12 档令牌）
+├── shape/             # RoundedPolygon 基元、35 种内置 MD3E 形状与双向 Cubic Bézier Morph
+├── symbols/           # 252 个零膨胀 24×24 圆角矢量符号子包（单图标级 DCE，Draw 兼容 IconDraw）
+├── internal/mdicon/   # 内部零全局注册表 24×24 矢量图标
+├── *.go               # 根包 md3e：Theme/Surface/Typography/Ripple/Choreography 与全套核心原生组件
+├── media/             # 按需媒体扩展：NetImage、ImageLightbox、VideoPlayer、AudioPlayerCard、MiniPlayer
+├── charts/            # 按需图表扩展：RingBuffer、AreaSparkline、StackedProgress、MetricCard、Line/Bar/DonutChart
+├── docview/           # 按需文档扩展：Markdown、MarkdownStream、CodeBlock、Callout、State、Outline
+├── codeview/          # 按需编辑器桥接：ThemeFromMD3E、FontFromMD3E、ScrollbarFromMD3E、ApplyToEditor/Diff
+├── docs/              # 架构设计规范、MD3E 规格基线与 README 视觉资源（docs/assets/）
+└── examples/          # workbench、gallery、desktop-demo 与 m2-demo 四大示例工程
 ```
 
-The root `md3e` package builds on `tokens`, `motion`, `shape`, and `internal/mdicon`. The opt-in packages `media`, `charts`, `codeview`, and `docview` build on `md3e`. Within those extensions, `docview` uses `codeview` for syntax styling, and `docview` and `media` use individual icons from `symbols`. The root package has no dependency on the extensions or on `ui/netimage`, `ui/video`, `ui/chart`, `ui/markdown`, or `ui/editor`. `symbols` depends only on `github.com/egoist/mygo/ui` and the standard library.
+> 根包 `md3e` 仅依赖 `tokens`、`motion`、`shape`、`internal/mdicon` 与 `github.com/egoist/mygo/ui`，**与扩展子包（`media`、`charts`、`docview`、`codeview`）及 `symbols` 保持严格单向解耦**，确保最小二进制体积与零全局 `init()` 开销。详细模块图与 ADR 决策见 [docs/architecture.md](docs/architecture.md)。
 
 ---
 
-## Component & API Catalog
+## 完整组件与 API 目录
 
-### Design Tokens (`tokens`)
+### 核心基础包
 
-| Area | Entry Points |
+| 子包 / 模块 | 核心能力与入口 |
 | --- | --- |
-| Color Space & Contrast | `tokens.HCT`, `tokens.HCTFromColor`, `tokens.CAM16`, `tokens.ContrastRatio`, `tokens.ContrastTone` |
-| Tonal & Dynamic Schemes | `tokens.TonalPalette`, `tokens.NewDynamicScheme` (`TonalSpot`, `Expressive`, `Vibrant`, `Neutral`, `Monochrome`, `Fidelity`, `Content`) |
-| Contrast Levels | `tokens.ContrastStandard`, `tokens.ContrastMedium`, `tokens.ContrastHigh` |
-| Shape, Size, Density, Type & Elevation | `tokens.ShapeScale` (`ShapeNone`..`ShapeFull`), `tokens.SizeTier` (`SizeXS`..`SizeXL`), `tokens.Density` (`DensityComfortable`, `DensityDesktop`, `DensityCompact`), `tokens.DensitySpec`, `tokens.TypeRole`, `tokens.NewTypographyScale`, `tokens.ElevationLevel` (`Level0`..`Level5`) |
+| **设计令牌 (`tokens`)** | `HCT` / `HCTFromColor` / `CAM16` / `ContrastRatio`、`TonalPalette`、`NewDynamicScheme`（7 种 Variant × 2 种 `SurfaceStyle` × 3 档 `Contrast`）、`SeedFromImage` / `PaletteFromImage`、`ShapeScale` / `SizeTier` / `Density` / `TypographyScale` / `ElevationLevel` |
+| **动效与形状 (`motion` / `shape`)** | `motion.Expressive` / `motion.Standard`、`FastSpatial`..`SlowEffects`、`SpecOf` / `Spring` / `Resolve` / `Snap`；`shape.All()`（35 种形状）、`shape.NewMorph`、`DrawShape` / `DrawMorph` / `ClipShape` / `DrawCornerDecoration` |
+| **主题与基础设施 (`md3e`)** | `ThemeFromSeed`、`ThemeFromColorScheme`、`ThemeScope`、`AnimatedThemeScope`、`LerpTheme`、`CurrentTheme`、`Surface`、`Text` / `TextWith` / `BodyText`..`DisplayText`、`TabularNums`、`AttachStateLayer`、`AttachRipple`、`ElasticIndicatorMotion` |
+| **矢量图标 (`symbols`)** | 7 个功能域共 252 个 24×24 圆角图标（`symbols.Home`、`symbols.PlayArrow`、`symbols.Dashboard`、`symbols.Terminal` 等），`symbols.Custom` / `CustomEvenOdd` |
 
-### Motion & Shapes (`motion`, `shape`)
+<details>
+<summary><strong>点击展开全部 60+ 组件与扩展子包 API 总表</strong></summary>
 
-| Area | Entry Points |
-| --- | --- |
-| Spring Schemes & Tokens | `motion.Expressive`, `motion.Standard`, `motion.FastSpatial`..`motion.SlowEffects` |
-| Resolution Helpers | `motion.SpecOf`, `motion.Spring`, `motion.Resolve`, `motion.Snap` |
-| 35 Expressive Shapes | `shape.All()`, `shape.ByName`, `shape.Circle`..`shape.Heart`, `shape.RegularPolygon`, `shape.Star` |
-| Reusable polygon paths and clipping | `RoundedPolygon.WriteTo`, `shape.DrawShape`, `shape.DrawShapeTo`, `shape.ClipShapeTo`, `shape.DrawCornerDecoration`, `shape.CornerDecorationRect` |
-| Bidirectional Morphing | `shape.NewMorph`, `Morph.AsPath`, `shape.DrawMorph`, `shape.ClipShape` |
+#### 操作与栏
+- **按钮体系**：`Button`（5 变体 × 5 尺寸 × Round/Square）、`IconButton`、`ToggleIconButton`、`ShapeButton`、`MorphIconButton`、`IconBadge`
+- **分组与浮动操作**：`ButtonGroup`、`ButtonGroupMulti`、`ButtonGroupActions`、`SplitButton`、`FAB`、`ExtendedFAB`、`FABMenu`
+- **应用栏与工具栏**：`TopAppBar`、`SearchAppBar`、`FloatingToolbar`、`ActionToolbar`
 
-### Core Primitives (`md3e`)
+#### 选择、输入与表单
+- **基础选择**：`Switch`、`Checkbox`、`CheckboxState`、`Radio`、`RadioGroup`、`Slider`、`RangeSlider`
+- **标签与文本输入**：`AssistChip`、`SuggestionChip`、`FilterChip`、`InputChip`、`ChipGroup`、`TextField`、`TextArea`、`SearchField`、`SearchBar`
+- **结构化与高级输入**：`Select[T]`、`Combobox`、`Autocomplete`、`TokenField`、`NumberInput`、`Stepper`、`EditableText`、`ColorPicker`、`ColorWell`
+- **折叠与响应式表单**：`Collapsible`、`Accordion`、`Form`、`FormField`、`SettingsGroup`
 
-`Theme`, `ThemeOptions`, `ThemeFromSeed`, `ThemeFromColorScheme`, `DefaultTheme`, `ThemeScope`, `AnimatedThemeScope`, `LerpTheme`, `CurrentTheme`, `DefaultSeedColor`, `ShapeScale`, `DefaultShapeScale`, `ElasticIndicatorMotion`, `DefaultElasticIndicatorMotion`, `ElasticIndicatorSprings`, `ElasticIndicatorSpringOptions`, `Surface`, `SurfaceOptions`, `SurfaceColorForElevation`, `ApplyTonalElevation`, `ApplyElevationShadows`, `Text`, `TextWith`, `BodyText`, `LabelText`, `TitleText`, `HeadlineText`, `DisplayText`, `TextOptions`, `TruncateMode`, `TabularNums`, `ApplyTypeStyle`, `TypeStyleOf`, `AttachStateLayer`, `AttachRipple`, `IconDraw`.
+#### 进度、反馈与状态
+- **动效加载与进度**：`LoadingIndicator`（Standard / Contained）、`LinearProgress`、`LinearWavyProgress`、`CircularProgress`、`CircularWavyProgress`
+- **状态与通知**：`Badge`、`SmallBadge`、`BadgedBox`、`Tag`、`StatusPill`、`Avatar`、`SemanticTone`、`Skeleton`、`EmptyState`、`Banner`、`PlainTooltip`、`RichTooltip`、`SnackbarHost`、`ToastStack`、`PostSnackbar`
 
-### Actions & Bars
+#### 容器、导航、桌面外壳与选择器
+- **卡片与数据视图**：`Card` / `ElevatedCard` / `FilledCard` / `OutlinedCard`、`Divider`、`SwitchCard`、`ActionTile`、`List`、`VirtualList`、`GridView`、`DataTable`、`OutlineTable[K]`、`DropZone[T]`、`FileDropZone`
+- **导航与页签**：`NavigationBar`、`NavigationRail`、`NavigationSidebar`、`NavigationDrawer`、`PrimaryTabs`、`SecondaryTabs`、`PillTabs`、`SegmentedTabs`、`TabStrip`、`TreeView`、`Breadcrumb`、`Pagination`、`Carousel`
+- **浮层、命令中枢与选择器**：`AlertDialog`、`ConfirmDialog`、`PromptDialog`、`FullScreenDialog`、`Popover`、`BottomSheet`、`SideSheet`、`DropdownMenu`、`MenuButton`、`ContextMenu`、`Kbd`、`CommandPalette`、`FindBar`、`DatePicker`、`DateRangePicker`、`TimePicker`
+- **桌面壳、路由与自适应**：`AppShell`、`WindowTitleBar`、`WindowController`、`StatusBar`、`RouterView`、`HistoryButtons`、`Link`、`PageTransition`、`AnimatedContent`、`AdaptiveScaffold`、`ListDetailPane`、`SupportingPane`、`BentoGrid`、`Image`
 
-| Component | Entry Points |
-| --- | --- |
-| Button (5 variants × 5 sizes × Round/Square) | `Button` |
-| Expressive Shape Buttons & Icon Badge | `ShapeButton`, `MorphIconButton`, `IconBadge` |
-| IconButton & Morphing ToggleIconButton | `IconButton`, `ToggleIconButton` |
-| ButtonGroup (Standard / Connected / Multi / Actions) | `ButtonGroup`, `ButtonGroupMulti`, `ButtonGroupActions` |
-| SplitButton | `SplitButton` |
-| FAB, ExtendedFAB & FABMenu (2–6 items) | `FAB`, `ExtendedFAB`, `FABMenu` |
-| FloatingToolbar (Horizontal/Vertical, coupled FAB) | `FloatingToolbar` |
-| TopAppBar & SearchAppBar | `TopAppBar`, `SearchAppBar` |
+#### 按需扩展子包
+- **`charts`**：`RingBuffer`、`AreaSparkline`、`StackedProgress`、`MetricCard`、`LineChart`、`BarChart`、`DonutChart`、`SeriesColor` / `SeriesPalette`
+- **`media`**：`NetImage`、`ImageLightbox`、`VideoPlayer`（`OpenVideo` / `OpenVideoURL` / `OpenVideoData`）、`AudioPlayerCard`、`MiniPlayer`
+- **`docview`**：`Markdown`、`MarkdownStream`、`CodeBlock`、`Callout`、`State`、`Outline` / `ExtractOutline`
+- **`codeview`**：`ThemeFromMD3E`、`FontFromMD3E`、`ScrollbarFromMD3E`、`ApplyToEditor`、`ApplyToDiff`、`ConfigureEditor`
 
-### Selection & Inputs
-
-| Component | Entry Points |
-| --- | --- |
-| Switch | `Switch` |
-| Checkbox (Off / On / Mixed) | `Checkbox`, `CheckboxState` |
-| Radio & RadioGroup | `Radio`, `RadioGroup` |
-| Slider & RangeSlider (steps, stops, centered, teardrop indicator) | `Slider`, `RangeSlider` |
-| Chips | `AssistChip`, `SuggestionChip`, `FilterChip`, `InputChip`, `ChipGroup` |
-| TextField, TextArea & Search Inputs | `TextField`, `TextArea`, `SearchField`, `SearchBar` |
-| Select, Combobox, Autocomplete & Tokens | `Select`, `Combobox`, `Autocomplete`, `TokenField` |
-| Numbers, Inline Rename & Color Inputs | `NumberInput`, `Stepper`, `EditableText`, `ColorPicker`, `ColorWell` |
-| Disclosures & Responsive Forms | `Collapsible`, `Accordion`, `Form`, `FormField`, `SettingsGroup` |
-
-### Progress & Feedback
-
-| Component | Entry Points |
-| --- | --- |
-| Shape-Morphing LoadingIndicator (Standard / Contained) | `LoadingIndicator`, `DefaultLoadingPolygons` |
-| Linear / LinearWavy / Circular / CircularWavy Progress | `LinearProgress`, `LinearWavyProgress`, `CircularProgress`, `CircularWavyProgress` |
-| Badge | `Badge`, `SmallBadge`, `BadgedBox` |
-| Tags, Status & Avatar | `Tag`, `StatusPill`, `Avatar`, `SemanticTone` |
-| Skeleton, EmptyState & Banner | `Skeleton`, `EmptyState`, `Banner` |
-| Tooltip | `PlainTooltip`, `RichTooltip` |
-| Snackbar & Concurrent Toasts | `SnackbarHost`, `SnackbarState`, `ToastStack`, `PostSnackbar` |
-
-### Containers, Navigation, Overlays & Pickers
-
-| Component | Entry Points |
-| --- | --- |
-| Local & Vector Image (`md3e`) | `Image`, `ImageOptions` (`Fit`, `ShapeScale`/`Radii`/`Shape`, `Skeleton` loading, `OnRetry`, `FadeIn`, `MatchKey`) |
-| Cover Seed Extraction (`tokens`, up to 16,384 pixel samples) | `tokens.SeedFromImage`, `tokens.PaletteFromImage`, `tokens.ExtractOptions` |
-| Network Image & Lightbox (`media`) | `media.NetImage`, `media.ImageLightbox`, `media.PreloadImages`, `media.ForgetImage`, `media.ClearImageCache`, `media.SetImageHTTPClient` |
-| Video & Audio Players (`media`) | `media.VideoPlayer`, `media.OpenVideo`, `media.OpenVideoURL`, `media.OpenVideoData`, `media.AudioPlayerCard`, `media.MiniPlayer`, `media.TrackInfo` |
-| Dashboard Micro-Charts (`charts`) | `charts.RingBuffer`, `charts.AreaSparkline`, `charts.StackedProgress`, `charts.MetricCard`, `charts.SeriesColor`, `charts.SeriesPalette` |
-| Statistical Charts (`charts`) | `charts.LineChart` (`EmptyText`, centered single-point marker), `charts.BarChart` (`BarGrouped`/`BarStacked`, `EmptyText`), `charts.DonutChart` (`Donut`/`Pie`), `charts.TooltipRow` |
-| Markdown, Streaming & Knowledge (`docview`) | `docview.Markdown`, `docview.MarkdownStream`, `docview.Revealed`, `docview.MarkdownTheme`, `docview.MarkdownThemeFor`, `docview.CodeBlock`, `docview.Callout`, `docview.CalloutKindFromAlert`, `docview.State`, `docview.ExtractOutline`, `docview.Outline` |
-| Code Editor & Diff Theme Bridge (`codeview`) | `codeview.ThemeFromMD3E`, `codeview.FontFromMD3E`, `codeview.ScrollbarFromMD3E`, `codeview.ApplyToEditor`, `codeview.ApplyToDiff`, `codeview.ConfigureEditor` |
-| Cards & Divider | `ElevatedCard`, `FilledCard`, `OutlinedCard`, `Card`, `CardOptions` (`ContainerColor`, `ContentColor`, `PressedScale`, `Backdrop`), `Divider` |
-| Quick Toggle & Action Tiles | `SwitchCard`, `ActionTile` |
-| Expressive Segmented List & Virtualized Data | `List`, `ListItem`, `VirtualList`, `GridView`, `DataTable`, `OutlineTable`, `DataTableCellText`, `ApplyDataTableMenuActions` |
-| Navigation Bar / Rail / Sidebar / Drawer | `NavigationBar`, `NavigationRail` (`IconOnlyWidth`, `ShowToggle`, `Footer`), `NavigationSidebar` (`SidebarOptions` w/ sticky `Header`/`Footer` in Tree & Rail, `NavGroup`, `NavItem`), `NavigationDrawer` |
-| Hierarchical Tree, Breadcrumb & Pagination | `TreeView` (`TreeNode`, `TreeViewOptions`), `Breadcrumb` (`BreadcrumbItem`, `BreadcrumbOptions`), `Pagination` (`PaginationOptions`) |
-| Typed & OS File Drop Targets | `DropZone`, `FileDropZone`, `PaintDropInsertionLine` |
-| Page Transition & Routing | `PageTransition`, `AnimatedContent`, `RouterView`, `HistoryButtons`, `Link` |
-| Sliding-Indicator, Pill & Document Tabs | `PrimaryTabs`, `SecondaryTabs`, `PillTabs`, `SegmentedTabs`, `TabStrip` (`DocumentTab`) |
-| Carousel (Hero / MultiBrowse / Uncontained) | `Carousel` |
-| Dialogs, Popovers & Sheets | `AlertDialog`, `ConfirmDialog`, `PromptDialog`, `FullScreenDialog`, `Popover`, `BottomSheet`, `SideSheet` |
-| Menus & Command Hub | `DropdownMenu`, `MenuButton`, `ContextMenu`, `Kbd`, `FormatKeyChord`, `CommandPalette`, `FindBar` |
-| Date & Time Pickers | `DatePicker`, `DateRangePicker`, `TimePicker` |
-| Desktop Shell, Toolbars & Adaptive Layouts | `AppShell` (`TopBarAcross`, `SidebarToTop`), `WindowTitleBar`, `WindowController`, `ActionToolbar`, `StatusBar`, `WindowSizeClass`, `WindowSizeClassForWidth`, `WindowSizeClassOf`, `ContentSizeClassOf`, `AdaptiveScaffold`, `ListDetailPane`, `SupportingPane`, `BentoGrid`, `BentoSpan` |
-| Zero-Bloat Vector Symbols (`symbols`) | 252 rounded 24×24 icons (`symbols.Home`, `symbols.PlayArrow`, `symbols.Pause`, `symbols.Settings`, `symbols.Terminal`, …), `symbols.Custom`, `symbols.CustomEvenOdd` |
-
-### Using Zero-Bloat `symbols` & Expressive Shape Controls
-
-```go
-import (
-	md3e "github.com/imicola/mygo-md3e"
-	"github.com/imicola/mygo-md3e/shape"
-	"github.com/imicola/mygo-md3e/symbols"
-	"github.com/imicola/mygo-md3e/tokens"
-)
-
-// Every symbol's Draw method matches md3e.IconDraw with per-icon DCE:
-md3e.MorphIconButton(c.Key("play"), &playing, "Play or pause", symbols.PlayArrow.Draw,
-	md3e.MorphIconButtonOptions{
-		Size:          tokens.SizeM,
-		Shape:         shape.Cookie9Sided(),
-		SelectedShape: shape.Circle(),
-		SelectedIcon:  symbols.Pause.Draw,
-	})
-
-md3e.SwitchCard(c.Key("proxy"), "System Proxy", &proxyOn, md3e.SwitchCardOptions{
-	Subtitle:    "Route desktop traffic automatically",
-	LeadingIcon: symbols.Public.Draw,
-	Hairline:    true,
-})
-
-md3e.Breadcrumb(c.Key("path"), []md3e.BreadcrumbItem{
-	{Label: "Workspace", Icon: symbols.Home.Draw, OnClick: goHome},
-	{Label: "Docs", Icon: symbols.Folder.Draw, OnClick: goDocs},
-	{Label: "Navigation", Icon: symbols.Description.Draw},
-})
-
-md3e.TreeView(c.Key("files"), []md3e.TreeNode{
-	{Key: "docs", Label: "docs", Icon: symbols.Folder.Draw, Children: []md3e.TreeNode{
-		{Key: "docs/guide.md", Label: "guide.md", Icon: symbols.Description.Draw},
-	}},
-}, md3e.TreeViewOptions{Selected: &selectedKey, ShowIndentGuides: true})
-
-md3e.Pagination(c.Key("pager"), &page, 20, md3e.PaginationOptions{ShowEdges: true})
-```
-
-`PaginationOptions.MaxButtons` caps the page and ellipsis slots. One slot shows the current page. Two slots show the first and current pages, or the first and last on page 1.
+</details>
 
 ---
 
-## Theming, Motion, RTL & Accessibility
+## 测试验证与跨平台构建
 
-### ThemeScope & Dynamic Color
-
-```go
-th := md3e.ThemeFromSeed(ui.Hex("#6750A4"), md3e.ThemeOptions{
-	Dark:         true,
-	Variant:      tokens.Expressive,
-	Contrast:     tokens.ContrastHigh,
-	Motion:       motion.Expressive,
-	ReduceMotion: false,
-})
-md3e.ThemeScope(c, th, func() {
-	// Nested widgets and ui.Overlay popups inherit th automatically.
-})
-```
-
-`ThemeFromSeed` computes a full HCT tonal palette, so cache the `*md3e.Theme` instance in application state and rebuild it only when seed, variant, contrast, or dark mode changes. For applications that supply an exact pre-computed `tokens.ColorScheme` (such as a fixed light cold-white `#F5F6FA` canvas with `#FFFFFF` `SurfaceContainer` matched 1:1 with Android `MaterialExpressiveTheme`), use `md3e.ThemeFromColorScheme(cs, opts...)`—all palette roles and optional `ThemeOptions` `Warning`/`Success` overrides are preserved verbatim across `ThemeScope`, `AnimatedThemeScope`, `LerpTheme`, and `WithPreferences`.
-
-### MotionScheme
-
-```go
-spec := motion.SpecOf(motion.Expressive, motion.FastSpatial)
-anim := motion.Resolve(motion.Expressive, motion.DefaultSpatial, c.Preferences().ReduceMotion)
-```
-
-> Always build spring animations via `motion` rather than writing `ui.SpringOptions{Damping: ζ}` directly: MyGo's `Damping` field is the physical viscous damping coefficient $c$, not the dimensionless damping ratio $\zeta$.
-
-### Right-to-Left (RTL) & ReduceMotion
-
-- Layouts use logical start/end methods (`PaddingStart`, `PaddingEnd`, `MarginStart`, `MarginEnd`, `AnchorTopStart`, etc.). Calling `.Direction(ui.RightToLeft)` mirrors layouts and propagates into `ui.Overlay` popups (dialogs, sheets, menus, pickers).
-- When `ReduceMotion` is enabled on the theme or `c.Preferences()`, spring animations settle immediately with zero pending frames (`tt.FramePending() == false`), `LoadingIndicator` holds its initial shape, and indeterminate progress indicators display static geometry.
-
----
-
-## Testing & Verification
-
-All UI tests use `ui.NewTester` with MyGo's deterministic virtual clock (no `time.Sleep`, no OS window required):
-
-```go
-tt := ui.NewTester(app.view, 1280, 800)
-tt.Advance(300 * time.Millisecond)
-if tt.FramePending() {
-	// animation still settling
-}
-```
-
-`golden_test.go` locks text-free geometric renderings (`testdata/<name>.png`, and `testdata/<name>_<GOOS>.png` on non-Windows hosts when present) via `github.com/egoist/mygo/ui/golden` to avoid cross-platform font rasterization drift:
+所有 UI 测试均通过 `ui.NewTester` 与确定性虚拟时钟运行，无需启动真实窗口，也绝不依赖 `time.Sleep`；纯几何渲染基线由 `golden_test.go`（`github.com/egoist/mygo/ui/golden`）锁定保护。
 
 ```sh
-# Normal verification (never leaves *.got.png behind)
-CGO_ENABLED=0 go test -count=1 ./...
-
-# Regenerate golden baselines only when intentionally changing visual output
-MYGO_UPDATE_GOLDEN=1 CGO_ENABLED=0 go test -count=1 -run TestGolden .
-```
-
-The performance suite measures warmed dashboard and virtual table frames, plus
-chart ticks and shape drawing. `TestRetainedHeap` checks live Go heap and
-theme cache cleanup. `TestButtonDeadCodeElimination` checks the minimal button
-binary's links and logs both the Button and Gallery sizes.
-
-### Full Check & Cross-Compilation Suite
-
-```sh
-# Build, static analysis, MyGo lifecycle vet (run without ./... args), and all tests
+# 1. 零 CGO 编译、静态分析、MyGo 生命周期检查（不带 ./... 参数）与全量无缓存测试
 CGO_ENABLED=0 go build ./...
 CGO_ENABLED=0 go vet ./...
 go tool mygo vet
 CGO_ENABLED=0 go test -count=1 ./...
 
-# Standalone M2 example module
-cd examples/m2-demo && CGO_ENABLED=0 go test -count=1 ./... && cd ../..
+# 2. 验证独立示例与旗舰工作台
+CGO_ENABLED=0 go build -o NUL ./examples/gallery
+cd examples/m2-demo && CGO_ENABLED=0 go vet ./... && go tool mygo vet && CGO_ENABLED=0 go test -count=1 ./... && cd ../..
 
-# Cross-platform builds
+# 3. 跨平台交叉编译验证
 GOOS=linux   GOARCH=amd64 CGO_ENABLED=0 go build ./...
 GOOS=darwin  GOARCH=arm64 CGO_ENABLED=0 go build ./...
 GOOS=js      GOARCH=wasm  go build ./...
@@ -414,8 +295,8 @@ GOOS=js      GOARCH=wasm  go build ./...
 
 ---
 
-## Acknowledgments & License
+## 致谢与开源协议
 
-- Built on [MyGo](https://github.com/egoist/mygo) (MIT License).
-- Built-in 24×24 icon path geometry in `internal/mdicon` follows standard Material Design Icons (Apache-2.0).
-- **mygo-md3e** is released under the [MIT License](LICENSE).
+- 基于 [MyGo](https://github.com/egoist/mygo) 构建（MIT 许可证）。
+- `internal/mdicon` 与 `symbols` 中的 24×24 圆角矢量符号几何定义参考标准 Material Design Icons（Apache-2.0）。
+- 本项目遵循 [MIT License](LICENSE) 开源。
