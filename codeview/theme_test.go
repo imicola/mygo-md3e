@@ -201,3 +201,21 @@ func TestFontAndApplyHelpers(t *testing.T) {
 		t.Fatalf("expected valid scrollbar style, got %+v", sb)
 	}
 }
+
+func TestReadingContrast(t *testing.T) {
+	for _, dark := range []bool{true, false} {
+		for level, ratio := range []float64{4.5, 5.5, 7} {
+			for _, variant := range []tokens.Variant{tokens.Monochrome, tokens.TonalSpot, tokens.Expressive} {
+				th := md3e.ThemeFromSeed(md3e.DefaultSeedColor, md3e.ThemeOptions{Dark: dark, Contrast: tokens.Contrast(level), Variant: variant})
+				et := codeview.ThemeFromMD3E(th)
+				for _, fg := range []ui.Color{et.TokenColor(editor.TokenComment), et.TokenColor(editor.TokenPunctuation), et.LineNumber} {
+					for _, bg := range []ui.Color{et.Background, th.Colors.SurfaceContainerHigh} {
+						if got := tokens.ContrastRatio(fg.Over(bg), bg); got < ratio {
+							t.Fatalf("dark %v tier %d contrast %.2f want %.2f", dark, level, got, ratio)
+						}
+					}
+				}
+			}
+		}
+	}
+}

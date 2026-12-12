@@ -493,7 +493,7 @@ func configureMarkdownOptions(
 			innerTh := *mdTh
 			innerTh.Text = pal.onContainer
 			innerTh.Strong = pal.onContainer
-			innerTh.Muted = pal.onContainer.Alpha(0.78)
+			innerTh.Muted = pal.onContainer
 			innerTh.Link = pal.headerInk
 			innerTh.Code = pal.onContainer
 			innerTh.CodeBackground = pal.onContainer.Alpha(0.11)

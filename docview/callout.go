@@ -144,12 +144,14 @@ func Callout(c *ui.Context, kind CalloutKind, body func(), opts ...CalloutOption
 		Radius(radius).
 		Background(pal.container).
 		TextColor(pal.onContainer).
-		Border(1, pal.border).
 		Clip().
 		DimDisabled(false).
 		Role(role).
 		Label(accessLabel)
 
+	if pal.border.A > 0 {
+		box.Border(1.5, pal.border)
+	}
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 || pal.accent.A == 0 {
 			return
@@ -227,16 +229,28 @@ func calloutPaletteFor(th *md3e.Theme, kind CalloutKind) calloutPalette {
 	}
 
 	if th.Dark && th.Contrast < tokens.ContrastHigh && container.A > 0 && cs.SurfaceContainerLow.A > 0 {
-		container = container.MixOklab(cs.SurfaceContainerLow, 0.36)
+		// Mixing toward a dark surface can erase the contrast of a
+		// dark on-container color in medium contrast themes.
+		mixed := container.MixOklab(cs.SurfaceContainerLow, 0.36)
+		if tokens.ContrastRatio(onContainer, mixed) >= 4.5 {
+			container = mixed
+		}
 	}
 
+	textRatio, graphicRatio := 4.5, 3.0
+	if th.Contrast >= tokens.ContrastHigh {
+		textRatio, graphicRatio = 7, 4.5
+	}
+	if tokens.ContrastRatio(accent, container) < graphicRatio {
+		accent = onContainer
+	}
 	headerInk := accent
-	if container.A > 0 && tokens.ContrastRatio(headerInk, container) < 4.5 {
+	if container.A > 0 && tokens.ContrastRatio(headerInk, container) < textRatio {
 		headerInk = onContainer
 	}
-	border := accent.Alpha(0.28)
+	border := ui.Transparent
 	if th.Contrast >= tokens.ContrastHigh {
-		border = accent.Alpha(0.75)
+		border = accent
 	}
 
 	return calloutPalette{

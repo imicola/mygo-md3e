@@ -37,7 +37,6 @@ func ThemeFromMD3E(th *md3e.Theme) *editor.Theme {
 	succCol := pickColor(th.Success, defaultSuccess(th.Dark))
 	outline := pickColor(cs.OutlineVariant, cs.Outline, muted.Alpha(0.35))
 
-	lineNumAlpha := float32(0.68)
 	guideAlpha := float32(0.55)
 	wsAlpha := float32(0.42)
 	activeLineAlpha := float32(0.06)
@@ -45,7 +44,6 @@ func ThemeFromMD3E(th *md3e.Theme) *editor.Theme {
 		activeLineAlpha = 0.09
 	}
 	if highContrast {
-		lineNumAlpha = 0.90
 		guideAlpha = 0.78
 		wsAlpha = 0.65
 		activeLineAlpha = 0.12
@@ -69,9 +67,9 @@ func ThemeFromMD3E(th *md3e.Theme) *editor.Theme {
 	}
 
 	ct := &editor.Theme{
-		Background:        bg,
-		Text:              text,
-		LineNumber:        muted.Alpha(lineNumAlpha),
+		Background: bg,
+		Text:       text,
+
 		ActiveLineNumber:  text,
 		ActiveLine:        primary.Alpha(activeLineAlpha),
 		Selection:         selection,
@@ -95,20 +93,18 @@ func ThemeFromMD3E(th *md3e.Theme) *editor.Theme {
 	}
 
 	minBodyRatio := 4.5
-	minCommentRatio := 3.0
 	if highContrast {
 		minBodyRatio = 7.0
-		minCommentRatio = 4.5
 	} else if mediumContrast {
 		minBodyRatio = 5.5
-		minCommentRatio = 3.5
 	}
 
+	ct.LineNumber = ensureDualContrast(muted, bg, codeSurface, th.Dark, minBodyRatio)
 	primaryHCT := tokens.HCTFromColor(primary)
 	monochrome := primaryHCT.Chroma < 4.0
 
 	if monochrome {
-		applyMonochromeTokens(ct, th.Dark, bg, codeSurface, minBodyRatio, minCommentRatio)
+		applyMonochromeTokens(ct, th.Dark, bg, codeSurface, minBodyRatio)
 		return ct
 	}
 
@@ -151,11 +147,11 @@ func ThemeFromMD3E(th *md3e.Theme) *editor.Theme {
 		usedHues = append(usedHues, h)
 		return h
 	}
-	typeHue := allocHue(32)   // warm amber/terracotta
-	fnHue := allocHue(tHue)   // theme tertiary accent
-	propHue := allocHue(215)  // crisp azure
-	numHue := allocHue(262)   // indigo-blue
-	metaHue := allocHue(312)  // orchid/violet
+	typeHue := allocHue(32)  // warm amber/terracotta
+	fnHue := allocHue(tHue)  // theme tertiary accent
+	propHue := allocHue(215) // crisp azure
+	numHue := allocHue(262)  // indigo-blue
+	metaHue := allocHue(312) // orchid/violet
 
 	keywordCol := fit(primary, minBodyRatio)
 	typeCol := fromHue(typeHue, 1.05, 0)
@@ -164,8 +160,8 @@ func ThemeFromMD3E(th *md3e.Theme) *editor.Theme {
 	strCol := fit(succCol, minBodyRatio)
 	numCol := fromHue(numHue, 0.92, 0)
 	metaCol := fromHue(metaHue, 0.92, 0)
-	commentCol := fit(muted, minCommentRatio)
-	punctCol := fit(muted, minCommentRatio)
+	commentCol := fit(muted, minBodyRatio)
+	punctCol := fit(muted, minBodyRatio)
 	opCol := fit(secondary, minBodyRatio)
 	invalidCol := fit(errCol, minBodyRatio)
 
@@ -289,7 +285,7 @@ func ConfigureEditor(c *ui.Context, st *editor.State) {
 	ApplyToEditor(st, md3e.CurrentTheme(c))
 }
 
-func applyMonochromeTokens(ct *editor.Theme, dark bool, bgA, bgB ui.Color, minBody, minComment float64) {
+func applyMonochromeTokens(ct *editor.Theme, dark bool, bgA, bgB ui.Color, minBody float64) {
 	var strongT, midT, softT float64
 	if dark {
 		strongT, midT, softT = 95, 82, 68
@@ -301,7 +297,7 @@ func applyMonochromeTokens(ct *editor.Theme, dark bool, bgA, bgB ui.Color, minBo
 	}
 	hi := fit(strongT, minBody)
 	mid := fit(midT, minBody)
-	soft := fit(softT, minComment)
+	soft := fit(softT, minBody)
 
 	ct.Tokens[editor.TokenText] = editor.TokenStyle{Color: hi}
 	ct.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: hi, Bold: true}
