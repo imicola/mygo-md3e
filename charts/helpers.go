@@ -260,3 +260,26 @@ func renderChartEmptyOverlay(c *ui.Context, th *md3e.Theme, emptyText string) {
 		}).TextAlign(ui.Center)
 	})
 }
+
+// readableYTicks retries with coarser steps when a formatter rounds adjacent
+// labels to the same string (for example, an axis counting a single course).
+// Recompute the tick positions too, so the label stays on its actual value.
+func readableYTicks(scale chart.Linear, count int) []chart.Tick {
+	for {
+		ticks := scale.Ticks(count)
+		duplicate := false
+		for i := 1; i < len(ticks); i++ {
+			if ticks[i].Label != "" && ticks[i].Label == ticks[i-1].Label {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			return ticks
+		}
+		if count <= 1 {
+			return nil
+		}
+		count /= 2
+	}
+}

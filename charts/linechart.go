@@ -24,11 +24,11 @@ type LineSeries struct {
 	Color ui.Color
 	// FillArea paints a multi-stop vertical gradient fade beneath the curve.
 	FillArea bool
-	// FillAlpha sets the top opacity of FillArea (0..1); defaults to 0.26.
+	// FillAlpha sets the top opacity of FillArea (0..1); defaults to 0.18 (0.08 at high contrast).
 	FillAlpha float32
 	// StrokeWidth sets the curve stroke width in DIP; defaults to 2.4.
 	StrokeWidth float32
-	// ShowPoints renders resting circular dots at every finite data point.
+	// ShowPoints renders resting series markers at every finite data point.
 	ShowPoints bool
 }
 
@@ -53,7 +53,7 @@ type LineChartOptions struct {
 	MaxXLabels int
 	// ShowGrid draws horizontal MD3E reference grid lines (nil defaults to true).
 	ShowGrid *bool
-	// Glow paints a subtle luminous under-stroke beneath curves (nil defaults to true).
+	// Glow paints a subtle luminous under-stroke beneath curves (nil defaults to false).
 	Glow *bool
 	// ShowLegend renders an interactive legend that focuses individual series on
 	// click (nil defaults to true when len(series) > 1).
@@ -94,7 +94,7 @@ type lineChartState struct {
 }
 
 // LineChart builds an MD3E Expressive multi-series line/area chart over
-// github.com/egoist/mygo/ui/chart with HCT-harmonized colors, subtle curve
+// github.com/egoist/mygo/ui/chart with HCT-harmonized colors, opt-in curve
 // under-glow, multi-stop gradient area fills, spring entrance reveal,
 // interactive legend series focus, and hover/keyboard RichTooltip readouts.
 func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.Element {
@@ -111,7 +111,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 	reduce := th.ReduceMotion || c.Preferences().ReduceMotion
 	animate := boolDefault(o.Animate, true)
 	showGrid := boolDefault(o.ShowGrid, true)
-	glow := boolDefault(o.Glow, true)
+	glow := boolDefault(o.Glow, false)
 	showLegend := boolDefault(o.ShowLegend, len(series) > 1)
 	showTooltip := boolDefault(o.ShowTooltip, true)
 	height := sanitizePositiveF32(o.Height, 220)
@@ -141,7 +141,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 
 	// Compute Y scale domain safely across all finite values.
 	yScale := resolveLineYScale(series, o.YMin, o.YMax, o.HasYDomain, o.BaselineZero, yTickCount, fmtVal)
-	yTicks := yScale.Ticks(yTickCount)
+	yTicks := readableYTicks(yScale, yTickCount)
 
 	label := o.Label
 	if label == "" {
@@ -209,7 +209,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 				if name == "" {
 					name = fmt.Sprintf("Series %d", i+1)
 				}
-				items[i] = chartLegendItem{Name: name, Color: colors[i]}
+				items[i] = chartLegendItem{Radius: markerRadius(i, 4.5), Name: name, Color: colors[i]}
 			}
 			renderChartLegend(c, th, items, st.focusedSeries, func(idx int) {
 				if st.focusedSeries == idx {
@@ -312,7 +312,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 							strokeW += 0.6
 						}
 						if dimmed {
-							col = col.Alpha(0.26)
+							col = contextualInk(th, col)
 						}
 
 						// Single-category charts center xs[0] = 0.5 and render a
@@ -327,7 +327,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 									p.Fill(ui.Rect{X: px - 9, Y: py - 9, W: 18, H: 18}, col.Alpha(0.20), 9)
 								}
 								p.Fill(ui.Rect{X: px - 6, Y: py - 6, W: 12, H: 12}, surfaceBg, 6)
-								p.Fill(ui.Rect{X: px - 4, Y: py - 4, W: 8, H: 8}, col, 4)
+								p.Fill(ui.Rect{X: px - 4, Y: py - 4, W: 8, H: 8}, col, markerRadius(si, 4))
 							}
 							continue
 						}
@@ -344,7 +344,10 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 						if s.FillArea {
 							topA := s.FillAlpha
 							if !isPositiveFiniteF32(topA) {
-								topA = 0.26
+								topA = 0.18
+								if th.Contrast >= tokens.ContrastHigh {
+									topA = 0.08
+								}
 							}
 							topA = clampF32(topA, 0, 1)
 							if dimmed {
@@ -376,20 +379,23 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 						p.StrokePath(&sc.linePath, strokeW, col)
 
 						if !dimmed {
+							// Use sparse markers to distinguish overlapping series.
+							markerStep := max(1, (len(s.Values)+5)/6)
 							for i, v := range s.Values {
 								if i >= len(xs) || !isFiniteF64(v) {
 									continue
 								}
 								isolated := (i == 0 || !isFiniteF64(s.Values[i-1])) &&
 									(i+1 >= len(s.Values) || !isFiniteF64(s.Values[i+1]))
-								if !s.ShowPoints && !isolated {
+								landmark := len(seriesSnap) > 1 && i%markerStep == 0
+								if !s.ShowPoints && !isolated && !landmark {
 									continue
 								}
 								yf := clampF32(float32((v-yLo)*invSpan), 0, 1)
 								yf = baseFrac + (yf-baseFrac)*riseScale
 								px, py := chart.X(r, xs[i]), chart.Y(r, clampF32(yf, 0, 1))
 								p.Fill(ui.Rect{X: px - 4, Y: py - 4, W: 8, H: 8}, surfaceBg, 4)
-								p.Fill(ui.Rect{X: px - 2.6, Y: py - 2.6, W: 5.2, H: 5.2}, col, 2.6)
+								p.Fill(ui.Rect{X: px - 2.6, Y: py - 2.6, W: 5.2, H: 5.2}, col, markerRadius(si, 2.6))
 							}
 						}
 					}
@@ -413,6 +419,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 				chart.RuleX(c, selX, 1).BorderWidth(0, 0, 0, 1).BorderColor(crosshairCol).BorderStyle(ui.BorderDashed).PassThrough()
 
 				var tipRows []TooltipRow
+				var markers []float32
 				topY := float32(0.5)
 				foundPoint := false
 				for si, s := range series {
@@ -431,12 +438,13 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 					col := colors[si]
 					// Outer translucent halo + surface ring + crisp dot.
 					chart.Point(c, selX, yf, 18, 18).Radius(9).Background(col.Alpha(0.22)).PassThrough()
-					chart.Point(c, selX, yf, 10, 10).Radius(5).Background(col).Border(2, surfaceBg).PassThrough()
+					chart.Point(c, selX, yf, 10, 10).Radius(markerRadius(si, 5)).Background(col).Border(2, surfaceBg).PassThrough()
 
 					name := s.Name
 					if name == "" {
 						name = fmt.Sprintf("Series %d", si+1)
 					}
+					markers = append(markers, markerRadius(si, 4))
 					tipRows = append(tipRows, TooltipRow{
 						Name:  name,
 						Value: fmtVal(s.Values[idx]),
@@ -448,6 +456,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 					tipTitle := lineXLabel(o.Labels, idx)
 					if o.TooltipBuilder != nil {
 						tipTitle, tipRows = o.TooltipBuilder(idx)
+						markers = nil
 					}
 					if tipTitle != "" || len(tipRows) > 0 {
 						hAlign := ui.Start
@@ -476,7 +485,7 @@ func LineChart(c *ui.Context, series []LineSeries, opts ...LineChartOptions) ui.
 						}
 						chart.Anchor(c, selX, anchorY, hAlign, vAlign, func() {
 							ui.Box(c).Margin(marginT, marginR, marginB, marginL).PassThrough().Children(func() {
-								renderChartTooltipCard(c, th, tipTitle, tipRows, "", "")
+								renderChartTooltipCard(c, th, tipTitle, tipRows, "", "", markers...)
 							})
 						}).PassThrough()
 					}

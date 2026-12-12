@@ -296,3 +296,70 @@ func BenchmarkAreaSparklineTick(b *testing.B) {
 		buildSparklinePaths(&scratch, plotRect, 48, rb, nil, 0, 100, CurveSmooth, 480)
 	}
 }
+
+func TestSeriesVisualMatrix(t *testing.T) {
+	for _, seed := range []ui.Color{md3e.DefaultSeedColor, ui.Hex("#EA6710"), ui.Hex("#006C4C")} {
+		for variant := tokens.TonalSpot; variant <= tokens.Content; variant++ {
+			for _, dark := range []bool{false, true} {
+				for level, ratio := range []float64{3, 3.5, 4.5} {
+					th := md3e.ThemeFromSeed(seed, md3e.ThemeOptions{Dark: dark, Variant: variant, Contrast: tokens.Contrast(level)})
+					bg := md3e.SurfaceColorForElevation(th, tokens.Level1)
+					pal := SeriesPalette(th, 8)
+					for i, col := range pal {
+						if col != SeriesColor(th, i) {
+							t.Fatal("palette changed with series count")
+						}
+						for _, ink := range []ui.Color{col, contextualInk(th, col)} {
+							if got := tokens.ContrastRatio(ink.Over(bg), bg); got < ratio {
+								t.Fatalf("variant %v dark %v tier %d ink %v contrast %.2f", variant, dark, level, ink, got)
+							}
+						}
+						for _, prior := range pal[:i] {
+							a, b := tokens.HCTFromColor(prior), tokens.HCTFromColor(col)
+							if prior == col || (a.Chroma > 10 && b.Chroma > 10 && hueDelta(a.Hue, b.Hue) < 10 && math.Abs(a.Tone-b.Tone) < 8) {
+								t.Fatalf("variant %v dark %v tier %d colors too close: %v %v", variant, dark, level, prior, col)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	// Previously the Tertiary fallback and the fourth slot used the same offset.
+	th := *md3e.DefaultTheme(nil)
+	th.Colors.Tertiary = th.Colors.Primary
+	if SeriesColor(&th, 1) == SeriesColor(&th, 3) {
+		t.Fatal("duplicate fallback series")
+	}
+}
+
+func TestSparklineMinimumEndpointAndOptInGlow(t *testing.T) {
+	var glow *bool
+	th := md3e.DefaultTheme(nil)
+	tt := ui.NewTester(func(c *ui.Context) {
+		md3e.ThemeScope(c, th, func() {
+			AreaSparkline(c, AreaSparklineOptions{Height: 36, Values: []float64{1, 0}, HasDomain: true, Min: 0, Max: 1, BottomRadius: 20, ShowEndDot: true, Glow: glow, Color: ui.Hex("#ff0000")})
+		}).Fill()
+	}, 160, 36)
+	tt.Frame()
+	img := tt.Image()
+	// The minimum sample must retain its entire core inside the corner.
+	for y := 26; y <= 29; y++ {
+		px := img.RGBAAt(146, y)
+		if px.R < 240 || px.G > 20 || px.B > 20 {
+			t.Fatalf("endpoint core clipped at y=%d: %v", y, px)
+		}
+	}
+	before := string(img.Pix)
+	off, on := false, true
+	glow = &off
+	tt.Frame()
+	if string(tt.Image().Pix) != before {
+		t.Fatal("implicit glow should be off")
+	}
+	glow = &on
+	tt.Frame()
+	if string(tt.Image().Pix) == before {
+		t.Fatal("explicit glow did not paint")
+	}
+}

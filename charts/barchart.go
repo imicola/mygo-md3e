@@ -60,6 +60,7 @@ type BarChartOptions struct {
 	// selection (nil defaults to true).
 	ShowTooltip *bool
 	// ShowValues optionally draws compact value labels above bars.
+	// Automatic domains reserve room for the labels.
 	ShowValues bool
 	// Animate springs bars upward from the 0 baseline via MD3E DefaultSpatial,
 	// snapping immediately under ReduceMotion (nil defaults to true).
@@ -113,9 +114,9 @@ func BarChart(c *ui.Context, series []BarSeries, opts ...BarChartOptions) ui.Ele
 	if yTickCount <= 0 {
 		yTickCount = 4
 	}
-	barRadius := sanitizeNonNegativeF32(o.BarRadius, 6)
+	barRadius := sanitizePositiveF32(o.BarRadius, 6)
 	groupPad := clampF32(sanitizePositiveF32(o.GroupPadding, 0.28), 0.05, 0.75)
-	barGap := clampF32(sanitizeNonNegativeF32(o.BarGap, 0.14), 0, 0.5)
+	barGap := clampF32(sanitizePositiveF32(o.BarGap, 0.14), 0, 0.5)
 	fmtVal := o.ValueFormatter
 	if fmtVal == nil {
 		fmtVal = defaultFormatNumber
@@ -159,8 +160,8 @@ func BarChart(c *ui.Context, series []BarSeries, opts ...BarChartOptions) ui.Ele
 		stacked = chart.Stack(matrix, chart.StackStandard)
 	}
 
-	yScale := resolveBarYScale(matrix, stacked, o.Layout, o.YMin, o.YMax, o.HasYDomain, yTickCount, fmtVal)
-	yTicks := yScale.Ticks(yTickCount)
+	yScale := resolveBarYScale(matrix, stacked, o.Layout, o.YMin, o.YMax, o.HasYDomain, yTickCount, o.ShowValues, fmtVal)
+	yTicks := readableYTicks(yScale, yTickCount)
 	xBand := chart.NewBand(cats...).Padding(groupPad, 0.12)
 	bandCenters := make([]float32, numCats)
 	for i := range numCats {
@@ -416,11 +417,8 @@ func renderGroupedBars(
 			spanX := chart.Span{Lo: x0, Hi: x0 + subW}
 
 			dimmed := (activeCat >= 0 && activeCat != ci) || (focusedSeries >= 0 && focusedSeries != si)
-			grad := barVerticalGradient(colors[si], th.Dark, activeCat == ci && !dimmed)
-			bar := chart.Rect(c, spanX, spanY).LinearGradient(grad)
-			if dimmed {
-				bar.Opacity(0.46)
-			}
+			bar := chart.Rect(c, spanX, spanY)
+			styleBar(bar, th, colors[si], dimmed, activeCat == ci || focusedSeries == si)
 			if val >= 0 {
 				bar.Radius(barRadius, barRadius, 0, 0)
 			} else {
@@ -435,16 +433,12 @@ func renderGroupedBars(
 				if val < 0 {
 					vAlign = ui.Start
 				}
-				lblOpacity := float32(1)
-				if dimmed {
-					lblOpacity = 0.42
-				}
 				chart.Anchor(c, spanX.Mid(), clampF32(yScale.At(val), 0, 1), ui.Center, vAlign, func() {
 					md3e.TextWith(c, fmtVal(val), md3e.TextOptions{
 						Role:        tokens.LabelSmall,
 						TabularNums: true,
 						Color:       th.Colors.OnSurfaceVariant,
-					}).NoWrap().Margin(2, 0).Opacity(lblOpacity)
+					}).NoWrap().Margin(2, 0)
 				}).PassThrough()
 			}
 		}
@@ -520,11 +514,8 @@ func renderStackedBars(
 			}
 
 			dimmed := (activeCat >= 0 && activeCat != ci) || (focusedSeries >= 0 && focusedSeries != si)
-			grad := barVerticalGradient(colors[si], th.Dark, activeCat == ci && !dimmed)
-			bar := chart.Rect(c, band, spanY).LinearGradient(grad)
-			if dimmed {
-				bar.Opacity(0.46)
-			}
+			bar := chart.Rect(c, band, spanY)
+			styleBar(bar, th, colors[si], dimmed, activeCat == ci || focusedSeries == si)
 			switch {
 			case si == topPos && si == firstPos:
 				bar.Radius(barRadius, barRadius, 0, 0)
@@ -547,42 +538,42 @@ func renderStackedBars(
 		}
 
 		if showValues && growScale > 0.85 && totalPos > 0 {
-			lblOpacity := float32(1)
-			if activeCat >= 0 && activeCat != ci {
-				lblOpacity = 0.42
-			}
 			chart.Anchor(c, band.Mid(), clampF32(yScale.At(totalPos), 0, 1), ui.Center, ui.End, func() {
 				md3e.TextWith(c, fmtVal(totalPos), md3e.TextOptions{
 					Role:        tokens.LabelSmall,
 					TabularNums: true,
 					Color:       th.Colors.OnSurfaceVariant,
-				}).NoWrap().Margin(0, 0, 3, 0).Opacity(lblOpacity)
+				}).NoWrap().Margin(0, 0, 3, 0)
 			}).PassThrough()
 		}
 	}
 }
 
-func barVerticalGradient(base ui.Color, dark, active bool) ui.LinearGradient {
-	lift := float32(0.12)
-	shade := float32(0.08)
-	if dark {
-		lift = 0.10
-		shade = 0.10
+func styleBar(bar ui.Element, th *md3e.Theme, base ui.Color, dimmed, active bool) {
+	if dimmed {
+		bar.Background(contextualInk(th, base))
+		return
 	}
+	if th.Contrast >= tokens.ContrastHigh {
+		bar.Background(base)
+		if active {
+			bar.Border(1.5, th.Colors.OnSurface)
+		}
+		return
+	}
+	// Shade away from the surface so neither end loses contrast.
+	target := ui.RGB(0, 0, 0)
+	if th.Dark {
+		target = ui.RGB(255, 255, 255)
+	}
+	amount := float32(0.06)
 	if active {
-		lift += 0.08
+		amount = 0.10
 	}
-	topCol := base.MixOklab(ui.RGB(255, 255, 255), lift)
-	botCol := base.MixOklab(ui.RGB(0, 0, 0), shade)
-	return ui.LinearGradient{
-		From:  topCol,
-		To:    botCol,
-		Angle: 180,
-		Oklab: true,
-	}
+	bar.LinearGradient(ui.LinearGradient{From: base.MixOklab(target, amount), To: base, Angle: 180, Oklab: true})
 }
 
-func resolveBarYScale(matrix [][]float64, stacked [][]chart.Segment, layout BarLayout, yMin, yMax float64, hasDomain bool, tickCount int, fmtVal func(float64) string) chart.Linear {
+func resolveBarYScale(matrix [][]float64, stacked [][]chart.Segment, layout BarLayout, yMin, yMax float64, hasDomain bool, tickCount int, showValues bool, fmtVal func(float64) string) chart.Linear {
 	if (hasDomain || (isFiniteF64(yMin) && isFiniteF64(yMax) && yMax > yMin)) &&
 		isFiniteF64(yMin) && isFiniteF64(yMax) && yMax > yMin {
 		sc := chart.NewLinear(yMin, yMax)
@@ -617,6 +608,17 @@ func resolveBarYScale(matrix [][]float64, stacked [][]chart.Segment, layout BarL
 		hi = 10
 	}
 	sc := chart.NewLinear(lo, hi).Nice(tickCount)
+	// Leave room for outside labels without moving the zero baseline
+	// of one-sided charts. Explicit domains return before this point.
+	if showValues {
+		pad := (hi - lo) * 0.18
+		if hi > 0 && isFiniteF64(hi+pad) {
+			sc.Hi = max(sc.Hi, hi+pad)
+		}
+		if lo < 0 && isFiniteF64(lo-pad) {
+			sc.Lo = min(sc.Lo, lo-pad)
+		}
+	}
 	sc.Format = fmtVal
 	return sc
 }

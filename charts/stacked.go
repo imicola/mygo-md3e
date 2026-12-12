@@ -113,9 +113,9 @@ func StackedProgress(c *ui.Context, segments []StackedSegment, opts ...StackedPr
 		defaultH = 8
 	}
 	height := sanitizePositiveF32(o.Height, defaultH)
-	segGap := sanitizeNonNegativeF32(o.SegmentGap, 3)
+	segGap := sanitizePositiveF32(o.SegmentGap, 3)
 	outerR := sanitizePositiveF32(o.OuterRadius, height/2)
-	innerR := sanitizeNonNegativeF32(o.InnerRadius, min(float32(3), height*0.3))
+	innerR := sanitizePositiveF32(o.InnerRadius, min(float32(3), height*0.3))
 	trackCol := o.TrackColor
 	if trackCol.A == 0 {
 		trackCol = cs.SurfaceContainerHighest
@@ -229,7 +229,7 @@ func StackedProgress(c *ui.Context, segments []StackedSegment, opts ...StackedPr
 			if w := trackWrap.Bounds().W; w > 0 {
 				*geometry = computeStackedLayout(*geometry, w, fracs, remFrac, colors, trackCol, segGap, outerR, innerR, rtl)
 				for _, g := range *geometry {
-					if g.segIndex >= 0 && px >= g.x0-segGap*0.5 && px <= g.x1+segGap*0.5 {
+					if g.segIndex >= 0 && px >= g.x0 && px <= g.x1 {
 						activeSeg = g.segIndex
 						activeAnchorX = clampF32(((g.x0+g.x1)*0.5)/w, 0.08, 0.92)
 						break
@@ -264,7 +264,7 @@ func StackedProgress(c *ui.Context, segments []StackedSegment, opts ...StackedPr
 				col := g.color
 				if drawActive >= 0 {
 					if g.segIndex >= 0 && g.segIndex != drawActive {
-						col = col.Alpha(0.42)
+						col = contextualInk(th, col)
 					} else if g.segIndex < 0 {
 						col = col.Alpha(0.65)
 					}
@@ -272,13 +272,13 @@ func StackedProgress(c *ui.Context, segments []StackedSegment, opts ...StackedPr
 				p.FillRadii(segRect, g.radii, col)
 
 				// Path-clipped vertical specular sheen stays strictly inside pill corners.
-				if g.segIndex >= 0 && r.H >= 6 && w > 2 {
-					sheenAlpha := float32(0.14)
+				if th.Contrast < tokens.ContrastHigh && g.segIndex >= 0 && r.H >= 6 && w > 2 {
+					sheenAlpha := float32(0.05)
 					if drawDark {
-						sheenAlpha = 0.11
+						sheenAlpha = 0.04
 					}
 					if drawActive == g.segIndex {
-						sheenAlpha += 0.08
+						sheenAlpha += 0.03
 					}
 					frame.sheenStops[0] = ui.GradientStop{Color: ui.RGB(255, 255, 255).Alpha(sheenAlpha), At: 0}
 					frame.sheenStops[1] = ui.GradientStop{Color: ui.Transparent, At: 0.58}
@@ -334,12 +334,7 @@ func StackedProgress(c *ui.Context, segments []StackedSegment, opts ...StackedPr
 						pct = (vals[i] / denom) * 100
 					}
 					valText := formatStackedSegmentValue(seg, vals[i], pct, o.ShowPercent, o.ValueFormatter)
-					dimmed := activeSeg >= 0 && activeSeg != i
-					alpha := float32(1)
-					if dimmed {
-						alpha = 0.48
-					}
-					item := ui.Row(c.Key(i)).AlignItems(ui.Center).Gap(6).Opacity(alpha)
+					item := ui.Row(c.Key(i)).AlignItems(ui.Center).Gap(6)
 					item.Children(func() {
 						dot := ui.Box(c).Size(8, 8).Radius(4).Background(colors[i]).Shrink(0)
 						if activeSeg == i {

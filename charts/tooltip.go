@@ -19,17 +19,29 @@ type TooltipRow struct {
 	Color ui.Color
 }
 
+// Line series repeat circle, square and soft square in every representation.
+func markerRadius(index int, radius float32) float32 {
+	switch index % 3 {
+	case 1:
+		return 0
+	case 2:
+		return radius * 0.45
+	}
+	return radius
+}
+
 type chartLegendItem struct {
-	Name  string
-	Value string
-	Color ui.Color
+	Radius float32
+	Name   string
+	Value  string
+	Color  ui.Color
 }
 
 // renderChartTooltipCard builds an instant, pointer-through MD3E RichTooltip-
 // styled surface panel (borderless SurfaceContainerHigh + Level3 shadows +
 // dark-mode 2 DIP top specular + ShapeMedium radius + TabularNums alignment,
 // with a 1.5 DIP Outline boundary in HighContrast).
-func renderChartTooltipCard(c *ui.Context, th *md3e.Theme, title string, rows []TooltipRow, footerLabel, footerValue string) {
+func renderChartTooltipCard(c *ui.Context, th *md3e.Theme, title string, rows []TooltipRow, footerLabel, footerValue string, markers ...float32) {
 	if title == "" && len(rows) == 0 && footerValue == "" {
 		return
 	}
@@ -71,12 +83,17 @@ func renderChartTooltipCard(c *ui.Context, th *md3e.Theme, title string, rows []
 		}
 		for i, row := range rows {
 			ui.Row(c.Key(i)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
 					if row.Color.A > 0 {
-						ui.Box(c).Size(8, 8).Radius(4).Background(row.Color).Shrink(0)
+						radius := float32(4)
+						if i < len(markers) {
+							radius = markers[i]
+						}
+						ui.Box(c).Size(8, 8).Radius(radius).Background(row.Color).Shrink(0)
 					}
 					if row.Name != "" {
 						md3e.TextWith(c, row.Name, md3e.TextOptions{
+							MaxLines: 1, Truncate: md3e.TruncateMiddle,
 							Role:  tokens.BodySmall,
 							Color: cs.OnSurfaceVariant,
 						}).NoWrap()
@@ -121,18 +138,13 @@ func renderChartLegend(c *ui.Context, th *md3e.Theme, items []chartLegendItem, a
 	ui.Row(c.Key("legend")).FillWidth().MinWidth(0).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 		for i, item := range items {
 			selected := activeIndex == i
-			dimmed := activeIndex >= 0 && activeIndex != i
-			alpha := float32(1)
-			if dimmed {
-				alpha = 0.45
-			}
 			label := item.Name
 			if label == "" {
 				label = "Series"
 			}
 			chip := ui.ButtonBase(c.Key(i)).Row().AlignItems(ui.Center).Gap(6).
 				Padding(4, 8).Radius(th.Shapes.Radius(tokens.ShapeFull)).
-				FocusRing(false).Opacity(alpha).Label(label).AccessSelected(selected)
+				FocusRing(false).Label(label).AccessSelected(selected)
 			if selected {
 				chip.Background(cs.SurfaceContainerHigh)
 			}
@@ -141,12 +153,13 @@ func renderChartLegend(c *ui.Context, th *md3e.Theme, items []chartLegendItem, a
 				Radius: th.Shapes.Radius(tokens.ShapeFull),
 			})
 			chip.Children(func() {
-				dot := ui.Box(c).Size(9, 9).Radius(4.5).Background(item.Color).Shrink(0)
+				dot := ui.Box(c).Size(9, 9).Radius(item.Radius).Background(item.Color).Shrink(0)
 				if selected {
 					dot.Border(1.5, cs.OnSurface.Alpha(0.55))
 				}
 				if item.Name != "" {
 					md3e.TextWith(c, item.Name, md3e.TextOptions{
+						MaxLines: 1, Truncate: md3e.TruncateMiddle,
 						Role:       tokens.LabelMedium,
 						Emphasized: selected,
 						Color:      cs.OnSurface,

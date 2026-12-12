@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui/chart"
 
 	md3e "github.com/imicola/mygo-md3e"
+	"github.com/imicola/mygo-md3e/tokens"
 )
 
 // CurveStyle selects how AreaSparkline and LineChart interpolate between points.
@@ -43,7 +44,7 @@ func (c CurveStyle) toChartCurve() chart.Curve {
 }
 
 // AreaSparklineOptions configures AreaSparkline. The zero value renders a
-// smooth Primary-colored sparkline with a soft glow stroke and multi-stop
+// smooth Primary-colored sparkline with an optional glow stroke and multi-stop
 // vertical fade area fill at 48 DIP height.
 type AreaSparklineOptions struct {
 	// Ring is an optional live RingBuffer data source. When non-nil, it takes
@@ -55,12 +56,12 @@ type AreaSparklineOptions struct {
 	// Color overrides the stroke and area fill tint; defaults to Theme.Colors.Primary.
 	Color ui.Color
 	// FillTopAlpha sets the top opacity of the vertical area fade (0..1).
-	// Defaults to 0.34 when <= 0 and !NoFill.
+	// Defaults to 0.22 (0.10 at high contrast) when <= 0 and !NoFill.
 	FillTopAlpha float32
 	// NoFill suppresses the vertical gradient area fill (stroke only).
 	NoFill bool
 	// Glow draws a soft low-opacity under-stroke behind the main curve using
-	// the same reused ui.Path for luminous depth. Nil defaults to true.
+	// the same reused ui.Path for luminous depth. Nil defaults to false.
 	Glow *bool
 	// StrokeWidth is the primary curve stroke width in DIP; defaults to 2.2.
 	StrokeWidth float32
@@ -106,7 +107,7 @@ type sparklineScratch struct {
 }
 
 // AreaSparkline builds a compact, high-frame-rate MD3E sparkline with a smooth
-// curve, multi-stop vertical gradient area fade, subtle curve under-glow, and
+// curve, multi-stop vertical gradient area fade, opt-in curve under-glow, and
 // optional rounded-bottom clipping for seamless embedding inside cards.
 //
 // Pass a live *RingBuffer in opts.Ring to reuse geometry buffers and ui.Path
@@ -132,10 +133,13 @@ func AreaSparkline(c *ui.Context, opts ...AreaSparklineOptions) ui.Element {
 	height := sanitizePositiveF32(o.Height, 48)
 	fillAlpha := o.FillTopAlpha
 	if !isPositiveFiniteF32(fillAlpha) {
-		fillAlpha = 0.34
+		fillAlpha = 0.22
+		if th.Contrast >= tokens.ContrastHigh {
+			fillAlpha = 0.10
+		}
 	}
 	fillAlpha = clampF32(fillAlpha, 0, 1)
-	glow := boolDefault(o.Glow, true)
+	glow := boolDefault(o.Glow, false)
 	noFill := o.NoFill
 	curve := o.Curve
 	showEndDot := o.ShowEndDot
@@ -189,10 +193,17 @@ func AreaSparkline(c *ui.Context, opts ...AreaSparklineOptions) ui.Element {
 			X: r.X,
 			Y: r.Y + topPad,
 			W: r.W,
-			H: max(1, r.H-topPad),
+			H: r.H - topPad,
 		}
 		if showEndDot && plotRect.W > endDotPad*2 {
-			plotRect.W -= endDotPad
+			// Reserve space below a minimum-valued sample and keep the
+			// collar inside the rounded trailing corners.
+			plotRect.H -= topPad
+			trailing := endDotPad
+			if corner := max(radii[1], radii[2]); isPositiveFiniteF32(corner) {
+				trailing += 0.30 * min(corner, r.H/2)
+			}
+			plotRect.W -= min(trailing, r.W/2)
 		}
 
 		pixelW := int(math.Ceil(float64(plotRect.W * max(1, p.Scale()))))

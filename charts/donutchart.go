@@ -346,11 +346,11 @@ func DonutChart(c *ui.Context, slices []DonutSlice, opts ...DonutChartOptions) u
 				popFrac := clampF32(pops[i]/popExpand, 0, 1)
 
 				if drawActive >= 0 && drawActive != i {
-					col = col.Alpha(0.56)
+					col = contextualInk(th, col)
 				}
 
 				// Smooth continuous 2-layer colored aura driven by spring popFrac.
-				if popFrac > 0.01 {
+				if popFrac > 0.01 && th.Contrast < tokens.ContrastHigh {
 					outerA, innerA := float32(0.10), float32(0.16)
 					if dark {
 						outerA, innerA = 0.14, 0.22
@@ -457,7 +457,7 @@ func DonutChart(c *ui.Context, slices []DonutSlice, opts ...DonutChartOptions) u
 					name = fmt.Sprintf("Slice %d", i+1)
 				}
 				vs, ps := formatSliceVal(i)
-				items[i] = chartLegendItem{
+				items[i] = chartLegendItem{Radius: 4.5,
 					Name:  name,
 					Value: fmt.Sprintf("%s (%s)", vs, ps),
 					Color: colors[i],
@@ -506,7 +506,7 @@ func buildRoundedSectorPath(dst *ui.Path, cx, cy, inner, outer float32, s chart.
 		return dst
 	}
 	// Full ring / full circle or unrounded pie slice.
-	isFull := (s.End - s.Start) >= 2*math.Pi-1e-4 && gap <= 1e-5
+	isFull := (s.End-s.Start) >= 2*math.Pi-1e-4 && gap <= 1e-5
 	if isFull || inner <= 0 || cornerR <= 0.25 {
 		x, y := chart.Polar(cx, cy, outer, a0)
 		dst.MoveTo(x, y)

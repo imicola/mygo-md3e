@@ -63,7 +63,7 @@ type MetricCardOptions struct {
 	// HighContrast). Nil defaults to false.
 	Hairline *bool
 	// AccentGlow paints a delicate radial ambient wash in the top corner using
-	// the card's accent color. Nil defaults to true when Icon or Sparkline is set.
+	// the card's accent color. Nil defaults to true outside high contrast when Icon or Sparkline is set.
 	AccentGlow *bool
 	// Clickable makes the card interactive with ripple feedback and pressed corner morph.
 	Clickable bool
@@ -167,12 +167,12 @@ func MetricCard(c *ui.Context, opts MetricCardOptions) ui.Element {
 	el.TextColor(ink)
 
 	// Ambient corner glow: pure, ghost-draw safe, clipped inside card corners.
-	wantGlow := boolDefault(opts.AccentGlow, opts.Icon != nil || opts.Sparkline != nil)
+	wantGlow := boolDefault(opts.AccentGlow, th.Contrast < tokens.ContrastHigh && (opts.Icon != nil || opts.Sparkline != nil))
 	if wantGlow && !disabled {
 		glowCol := metricCardAccentColor(th, opts)
-		glowAlpha := float32(0.065)
+		glowAlpha := float32(0.035)
 		if th.Dark {
-			glowAlpha = 0.095
+			glowAlpha = 0.05
 		}
 		drawRadius := radius
 		rtl := c.Direction() == ui.RightToLeft
@@ -412,7 +412,10 @@ func metricCardPalette(th *md3e.Theme, v md3e.CardVariant, hairline, disabled bo
 			border = cs.Outline
 		}
 		borderW = bw
-	default: // CardElevated & CardFilled share borderless tonal Low / E0
+	default:
+		if v == md3e.CardElevated {
+			elev = tokens.Level1
+		}
 		bg = cs.SurfaceContainerLow
 		if bg.A == 0 {
 			bg = md3e.SurfaceColorForElevation(th, tokens.Level1)

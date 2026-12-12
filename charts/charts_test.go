@@ -1,6 +1,7 @@
 package charts
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -498,5 +499,23 @@ func TestChartEmptyTextAndSinglePointLineChartReadability(t *testing.T) {
 	rmSingleTT.Frame()
 	if rmSingleTT.FramePending() {
 		t.Fatal("single-point LineChart under ReduceMotion left pending frames")
+	}
+}
+
+func TestBarCountTicksAndOutsideLabels(t *testing.T) {
+	format := func(v float64) string { return fmt.Sprintf("%.0f 门", v) }
+	values := [][]float64{{1, 0, 1, 1, 1}}
+	sc := resolveBarYScale(values, nil, BarGrouped, 0, 0, false, 4, true, format)
+	ticks := readableYTicks(sc, 4)
+	if sc.Hi <= 1 || sc.Lo != 0 || len(ticks) != 2 || ticks[0].Value != 0 || ticks[1].Value != 1 || ticks[1].Label != "1 门" {
+		t.Fatalf("single-count scale %+v ticks %+v", sc, ticks)
+	}
+	fixed := resolveBarYScale(values, nil, BarGrouped, 0, 1, true, 4, true, format)
+	if fixed.Hi != 1 || fixed.Lo != 0 {
+		t.Fatalf("explicit domain changed: %+v", fixed)
+	}
+	mixed := resolveBarYScale([][]float64{{-2, 2}}, nil, BarGrouped, 0, 0, false, 4, true, format)
+	if mixed.Hi <= 2 || mixed.Lo >= -2 {
+		t.Fatalf("no room for signed labels: %+v", mixed)
 	}
 }

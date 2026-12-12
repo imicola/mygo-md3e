@@ -7,26 +7,63 @@ import (
 	"github.com/imicola/mygo-md3e/tokens"
 )
 
-// Perceptually separated hue offsets (in degrees relative to theme Primary)
-// chosen to maximize distinctiveness for slots 3..10 before falling back to
-// golden-angle progression.
-var seriesHueOffsets = [...]float64{
-	145, // emerald/teal complement
-	215, // azure/cyan split
-	45,  // warm amber/gold
-	295, // vivid violet/magenta
-	95,  // lime/olive
-	180, // direct complement
-	255, // indigo
-	330, // coral/rose
+// Fill the widest remaining hue interval. Anchors and fallback colors share
+// one sequence so a missing Tertiary never consumes a later slot twice.
+func seriesHue(anchors [10]float64, n, index int) float64 {
+	if index >= len(anchors) {
+		return tokens.SanitizeDegrees(anchors[0] + float64(index-9)*137.50776405003785)
+	}
+	for n <= index {
+		gap, start := 0.0, 0.0
+		for _, a := range anchors[:n] {
+			nearest := 360.0
+			for _, b := range anchors[:n] {
+				if d := tokens.SanitizeDegrees(b - a); d > 0 && d < nearest {
+					nearest = d
+				}
+			}
+			if nearest > gap {
+				gap, start = nearest, a
+			}
+		}
+		anchors[n] = tokens.SanitizeDegrees(start + gap/2)
+		n++
+	}
+	return anchors[index]
+}
+
+func seriesRatio(th *md3e.Theme) float64 {
+	if th.Contrast >= tokens.ContrastHigh {
+		return 4.5
+	}
+	if th.Contrast >= tokens.ContrastMedium {
+		return 3.5
+	}
+	return 3
+}
+
+// Keep contextual data legible when another series is selected. Preserve
+// caller colors if they have no contrast headroom for additional fading.
+func contextualInk(th *md3e.Theme, col ui.Color) ui.Color {
+	if th.Contrast >= tokens.ContrastHigh {
+		return col
+	}
+	bg := md3e.SurfaceColorForElevation(th, tokens.Level1)
+	for _, alpha := range [...]float32{0.7, 0.8, 0.9} {
+		faded := col.Alpha(alpha)
+		if tokens.ContrastRatio(faded.Over(bg), bg) >= seriesRatio(th) {
+			return faded
+		}
+	}
+	return col
 }
 
 // SeriesColor returns an HCT-harmonized color for series index under th.
 //
-// Slots 0..2 anchor directly to Primary, Tertiary, and Secondary so single-
+// Slots 0..2 prefer distinct hues from Primary, Tertiary, and Secondary so single-
 // and dual-series charts blend naturally with the active MD3E theme. Higher
 // slots rotate cleanly around the HCT hue wheel while enforcing WCAG 2.1
-// graphical contrast (>= 3.0:1 in standard/medium contrast, >= 4.5:1 in high
+// graphical contrast (>= 3.0:1 standard, >= 3.5:1 medium, >= 4.5:1 in high
 // contrast) against the card surface. Monochrome themes preserve neutral tonal
 // separation instead of injecting synthetic chroma.
 //
@@ -52,13 +89,7 @@ func SeriesColor(th *md3e.Theme, index int) ui.Color {
 		}
 	}
 
-	minRatio := 3.0
-	if th.Contrast >= tokens.ContrastHigh {
-		minRatio = 4.5
-	} else if th.Contrast >= tokens.ContrastMedium {
-		minRatio = 3.5
-	}
-
+	minRatio := seriesRatio(th)
 	primary := cs.Primary
 	if primary.A == 0 {
 		primary = md3e.DefaultSeedColor
@@ -70,54 +101,35 @@ func SeriesColor(th *md3e.Theme, index int) ui.Color {
 		return monochromeSeriesColor(th.Dark, bg, minRatio, index)
 	}
 
-	switch index {
-	case 0:
+	if index == 0 {
 		return ensureSeriesContrast(primary, bg, th.Dark, minRatio)
-	case 1:
-		if cs.Tertiary.A > 0 {
-			thct := tokens.HCTFromColor(cs.Tertiary)
-			if hueDelta(thct.Hue, primaryHCT.Hue) >= 24 {
-				return ensureSeriesContrast(cs.Tertiary, bg, th.Dark, minRatio)
-			}
+	}
+	anchors := [10]float64{primaryHCT.Hue}
+	n := 1
+	for i, col := range [...]ui.Color{cs.Tertiary, cs.Secondary} {
+		if index < i+1 {
+			break
 		}
-	case 2:
-		if cs.Secondary.A > 0 {
-			shct := tokens.HCTFromColor(cs.Secondary)
-			thHue := primaryHCT.Hue + 60
-			if cs.Tertiary.A > 0 {
-				thHue = tokens.HCTFromColor(cs.Tertiary).Hue
-			}
-			if hueDelta(shct.Hue, primaryHCT.Hue) >= 28 && hueDelta(shct.Hue, thHue) >= 24 {
-				c := cs.Secondary
-				if shct.Chroma < 28 {
-					shct.Chroma = 38
-					c = shct.ToColor()
+		h := tokens.HCTFromColor(col)
+		usable := col.A > 0 && h.Chroma >= 4
+		for _, a := range anchors[:n] {
+			usable = usable && hueDelta(h.Hue, a) >= 28
+		}
+		if usable {
+			anchors[n] = h.Hue
+			if index == n {
+				if i == 1 && h.Chroma < 28 {
+					h.Chroma = 38
+					col = h.ToColor()
 				}
-				return ensureSeriesContrast(c, bg, th.Dark, minRatio)
+				return ensureSeriesContrast(col, bg, th.Dark, minRatio)
 			}
+		} else {
+			anchors[n] = seriesHue(anchors, n, n)
 		}
+		n++
 	}
-
-	slot := index - 2
-	if slot < 0 {
-		slot = index
-	}
-	var offset float64
-	if slot < len(seriesHueOffsets) {
-		offset = seriesHueOffsets[slot]
-	} else {
-		offset = float64(slot+1) * 137.50776405003785
-	}
-	hue := tokens.SanitizeDegrees(primaryHCT.Hue + offset)
-	// Avoid landing too close to Tertiary's hue on early slots so adjacent
-	// series stay unmistakably distinct.
-	if cs.Tertiary.A > 0 && index < 6 {
-		thHue := tokens.HCTFromColor(cs.Tertiary).Hue
-		if hueDelta(hue, thHue) < 22 {
-			hue = tokens.SanitizeDegrees(hue + 28)
-		}
-	}
-
+	hue := seriesHue(anchors, n, index)
 	chroma := 52.0
 	tone := 44.0
 	if th.Dark {
@@ -133,7 +145,7 @@ func SeriesColor(th *md3e.Theme, index int) ui.Color {
 	}
 	// Gently stagger tone on wrap-around slots (> 10 series) so even huge
 	// charts stay separable.
-	if cycle := slot / len(seriesHueOffsets); cycle > 0 {
+	if cycle := index / 10; cycle > 0 {
 		delta := float64((cycle%3)-1) * 8.0
 		if th.Dark {
 			tone = clampF64(tone+delta, 66, 92)
@@ -159,11 +171,11 @@ func SeriesPalette(th *md3e.Theme, n int) []ui.Color {
 }
 
 func monochromeSeriesColor(dark bool, bg ui.Color, minRatio float64, index int) ui.Color {
-	var tones [6]float64
+	var tones [8]float64
 	if dark {
-		tones = [6]float64{92, 78, 66, 85, 72, 98}
+		tones = [8]float64{92, 78, 66, 85, 72, 98, 81, 89}
 	} else {
-		tones = [6]float64{18, 34, 46, 26, 40, 10}
+		tones = [8]float64{18, 34, 46, 26, 40, 10, 30, 22}
 	}
 	t := tones[index%len(tones)]
 	col := tokens.HCT{Hue: 0, Chroma: 0, Tone: t}.ToColor()
