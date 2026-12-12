@@ -471,8 +471,8 @@ func VideoPlayer(c *ui.Context, player *ui.VideoPlayer, opts ...VideoPlayerOptio
 					Oklab: true,
 					Stops: []ui.GradientStop{
 						{At: 0, Color: ui.RGBA(0, 0, 0, 0.72)},
-						{At: 0.35, Color: ui.RGBA(0, 0, 0, 0.42)},
-						{At: 0.72, Color: ui.RGBA(0, 0, 0, 0.14)},
+						{At: 0.35, Color: ui.RGBA(0, 0, 0, 0.70)},
+						{At: 0.72, Color: ui.RGBA(0, 0, 0, 0.68)},
 						{At: 1, Color: ui.Transparent},
 					},
 				}).
@@ -505,8 +505,8 @@ func VideoPlayer(c *ui.Context, player *ui.VideoPlayer, opts ...VideoPlayerOptio
 					Oklab: true,
 					Stops: []ui.GradientStop{
 						{At: 0, Color: ui.RGBA(0, 0, 0, 0.86)},
-						{At: 0.38, Color: ui.RGBA(0, 0, 0, 0.54)},
-						{At: 0.72, Color: ui.RGBA(0, 0, 0, 0.18)},
+						{At: 0.38, Color: ui.RGBA(0, 0, 0, 0.76)},
+						{At: 0.80, Color: ui.RGBA(0, 0, 0, 0.68)},
 						{At: 1, Color: ui.Transparent},
 					},
 				}).
