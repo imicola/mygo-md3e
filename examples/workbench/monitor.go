@@ -34,6 +34,35 @@ var dnsColumns = []md3e.DataTableColumn{
 	{Title: "Latency", Width: 88, Numeric: true, Sortable: true},
 }
 
+// Project columns by semantic index. Sort identifiers stay tied to their
+// original titles and the row inspector retains the full record.
+func ledgerColumns(dns bool, class md3e.WindowSizeClass) ([]md3e.DataTableColumn, func(int) int) {
+	all := connColumns
+	if dns {
+		all = dnsColumns
+	}
+	var indices []int
+	switch class {
+	case md3e.WindowCompact:
+		indices = []int{0, 5, 6}
+		if dns {
+			indices = []int{0, 3, 5}
+		}
+	case md3e.WindowMedium:
+		indices = []int{0, 1, 3, 5, 6}
+		if dns {
+			indices = []int{0, 1, 3, 4, 5}
+		}
+	default:
+		return all, func(i int) int { return i }
+	}
+	cols := make([]md3e.DataTableColumn, len(indices))
+	for i, j := range indices {
+		cols[i] = all[j]
+	}
+	return cols, func(i int) int { return indices[i] }
+}
+
 var routingModeNames = []string{"Rule", "Global", "Direct"}
 
 func (a *appState) monitorView(c *ui.Context) {
@@ -456,11 +485,11 @@ func (a *appState) monitorLedgerSection(c *ui.Context) {
 		listState := a.mon.activeListState()
 
 		tableKey := "conn-table"
-		cols := connColumns
+		cols, sourceColumn := ledgerColumns(a.mon.tableMode == modeDNS, class)
 		tableLabel := "Connections virtual table"
 		if a.mon.tableMode == modeDNS {
 			tableKey = "dns-table"
-			cols = dnsColumns
+
 			tableLabel = "DNS queries virtual table"
 		}
 
@@ -468,7 +497,7 @@ func (a *appState) monitorLedgerSection(c *ui.Context) {
 		wasInspectorOpen := a.mon.inspectorOpen
 		md3e.SideSheet(c.Key("ledger-sidesheet"), &a.mon.inspectorOpen, func() {
 			md3e.DataTable(c.Key(tableKey), cols, count, func(row, col int) {
-				a.renderLedgerCell(c, cs, row, col)
+				a.renderLedgerCell(c, cs, row, sourceColumn(col))
 			}, md3e.DataTableOptions{
 				State:     listState,
 				Selected:  &a.mon.selectedRow,

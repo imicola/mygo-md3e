@@ -481,6 +481,13 @@ func installTableHeaderCellOverlay(
 	ov.uiCols = uiCols
 	ov.headerBg = headerBg
 	ov.primaryInk = th.Colors.Primary
+	minRatio := 3.0
+	if th.Contrast >= tokens.ContrastHigh {
+		minRatio = 4.5
+	}
+	if tokens.ContrastRatio(ov.primaryInk, headerBg) < minRatio {
+		ov.primaryInk = th.Colors.OnSurface
+	}
 	ov.userHeaderCell = userHeaderCell
 	ov.disabled = disabled
 
@@ -699,6 +706,9 @@ func buildDataTableUITheme(root ui.Element, track *dataTableTrack, origUI *ui.Th
 		selectedInk = cs.OnPrimaryContainer
 	}
 	hairline := resolveHairlineColor(th, ui.Color{})
+	if th.Contrast >= tokens.ContrastHigh {
+		hairline = cs.Outline
+	}
 
 	t := *origUI
 	t.Background = ui.Transparent

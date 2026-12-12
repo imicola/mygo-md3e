@@ -151,7 +151,7 @@ func (f *monitorSliceFixture) view(c *ui.Context) {
 						}
 						md3e.Surface(c.Key("slice-ledger"), ledgerOpt).FillWidth().Padding(14).Column().Gap(10).Children(func() {
 							md3e.TextField(c.Key("slice-filter"), &a.mon.query, md3e.TextFieldOptions{
-								Variant:       md3e.TextFieldOutlined,
+								Variant:       md3e.TextFieldFilled,
 								Label:         "Filter host, process, or rule",
 								Placeholder:   "github, go, Blocked...",
 								LeadingIcon:   symbols.Search.Draw,
@@ -168,8 +168,9 @@ func (f *monitorSliceFixture) view(c *ui.Context) {
 
 							a.mon.ensureFiltered()
 							sortPtr, sortByPtr := a.mon.activeSort()
-							md3e.DataTable(c.Key("slice-table"), connColumns, len(a.mon.filtered), func(row, col int) {
-								a.renderLedgerCell(c, cs, row, col)
+							cols, sourceColumn := ledgerColumns(false, md3e.WindowSizeClassOf(c))
+							md3e.DataTable(c.Key("slice-table"), cols, len(a.mon.filtered), func(row, col int) {
+								a.renderLedgerCell(c, cs, row, sourceColumn(col))
 							}, md3e.DataTableOptions{
 								State:     a.mon.activeListState(),
 								Selected:  &a.mon.selectedRow,
@@ -228,5 +229,29 @@ func BenchmarkMonitorSliceSteady(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		tt.Frame()
+	}
+}
+
+func TestLedgerColumnsPreserveCellIdentity(t *testing.T) {
+	for _, dns := range []bool{false, true} {
+		all := connColumns
+		if dns {
+			all = dnsColumns
+		}
+		for _, class := range []md3e.WindowSizeClass{md3e.WindowCompact, md3e.WindowMedium, md3e.WindowExpanded} {
+			cols, source := ledgerColumns(dns, class)
+			last := "Down"
+			if dns {
+				last = "Latency"
+			}
+			if class == md3e.WindowCompact && (len(cols) != 3 || cols[0].Title != all[0].Title || cols[2].Title != last) {
+				t.Fatalf("compact columns: %v", cols)
+			}
+			for i, col := range cols {
+				if col.Title != all[source(i)].Title {
+					t.Fatalf("bad column mapping %v", col)
+				}
+			}
+		}
 	}
 }
