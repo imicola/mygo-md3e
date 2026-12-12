@@ -11,7 +11,7 @@
 
 <p>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27.3%2B-00ADD8?style=flat&logo=go&logoColor=white" alt="Go 1.27.3+" /></a>
-  <a href="https://github.com/imicola/mygo-md3e/releases"><img src="https://img.shields.io/badge/Version-v0.2.0-4A5D7A?style=flat&logo=github&logoColor=white" alt="v0.2.0" /></a>
+  <a href="https://github.com/imicola/mygo-md3e/releases"><img src="https://img.shields.io/badge/Version-v0.2.1-4A5D7A?style=flat&logo=github&logoColor=white" alt="v0.2.1" /></a>
   <img src="https://img.shields.io/badge/Pure_Go-CGO__ENABLED%3D0-2E7358?style=flat" alt="Pure Go CGO_ENABLED=0" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WASM-334155?style=flat" alt="Platform Support" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat" alt="MIT License" /></a>
@@ -50,10 +50,12 @@
 
 <div align="center">
   <img src="docs/assets/components-showcase.png" width="100%" alt="mygo-md3e Material Design 3 Expressive 组件全景展示图" />
-  <p><sub>由 <code>mygo-md3e</code> + <code>ui.NewTester</code> 无头 GPU 管线原生渲染导出（<code>tokens.Neutral</code> + <code>tokens.SurfaceNeutral</code> 中性色阶桌面主题）· 涵盖 <code>tokens</code>、<code>motion</code>、<code>shape</code>、<code>symbols</code>、核心 <code>md3e</code> 组件以及 <code>charts</code> / <code>media</code> / <code>docview</code> 扩展子包</sub></p>
+  <p><sub>由 <code>mygo-md3e</code> + <code>ui.NewTester</code> 无头 GPU 管线原生渲染导出（<code>tokens.TonalSpot</code> + <code>tokens.SurfaceNeutral</code> 中性色阶桌面主题）· 涵盖 <code>tokens</code>、<code>motion</code>、<code>shape</code>、<code>symbols</code>、核心 <code>md3e</code> 组件以及 <code>charts</code> / <code>media</code> / <code>docview</code> 扩展子包</sub></p>
 </div>
 
 ---
+
+运行 `CGO_ENABLED=0 go run -tags md3e_charts ./examples/gallery`，在 Gallery 的 **Charts** 页面切换主题、对比度和 RTL，体验折线聚焦、分组柱图、环图与指标卡。微图和折线默认关闭发光，传入 `Glow` 可开启。参阅[扩展视觉指南](docs/extension-design.md)与[校准记录](docs/visual-audit.md)。
 
 ## 核心特性
 

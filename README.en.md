@@ -11,7 +11,7 @@
 <!-- Core Status & Version Capsules -->
 <p>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27.3%2B-00ADD8?style=flat&logo=go&logoColor=white" alt="Go 1.27.3+" /></a>
-  <a href="https://github.com/imicola/mygo-md3e/releases"><img src="https://img.shields.io/badge/Version-v0.2.0-4A5D7A?style=flat&logo=github&logoColor=white" alt="v0.2.0" /></a>
+  <a href="https://github.com/imicola/mygo-md3e/releases"><img src="https://img.shields.io/badge/Version-v0.2.1-4A5D7A?style=flat&logo=github&logoColor=white" alt="v0.2.1" /></a>
   <img src="https://img.shields.io/badge/Pure_Go-CGO__ENABLED%3D0-2E7358?style=flat" alt="Pure Go CGO_ENABLED=0" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WASM-334155?style=flat" alt="Platform Support" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat" alt="MIT License" /></a>
@@ -51,10 +51,12 @@
 
 <div align="center">
   <img src="docs/assets/components-showcase.png" width="100%" alt="mygo-md3e Material Design 3 Expressive Component Panorama" />
-  <p><sub>Rendered headlessly by <code>mygo-md3e</code> + <code>ui.NewTester</code> (<code>tokens.Neutral</code> + <code>tokens.SurfaceNeutral</code> desktop theme) · Covering <code>tokens</code>, <code>motion</code>, <code>shape</code>, <code>symbols</code>, core <code>md3e</code> widgets, and <code>charts</code> / <code>media</code> / <code>docview</code> extensions</sub></p>
+  <p><sub>Rendered headlessly by <code>mygo-md3e</code> + <code>ui.NewTester</code> (<code>tokens.TonalSpot</code> + <code>tokens.SurfaceNeutral</code> desktop theme) · Covering <code>tokens</code>, <code>motion</code>, <code>shape</code>, <code>symbols</code>, core <code>md3e</code> widgets, and <code>charts</code> / <code>media</code> / <code>docview</code> extensions</sub></p>
 </div>
 
 ---
+
+Run `CGO_ENABLED=0 go run -tags md3e_charts ./examples/gallery` and open **Charts** in the gallery to compare line, bar, donut and metric views across themes, contrast levels and RTL. Line and sparkline glow is opt-in via `Glow`. See the [extension guide](docs/extension-design.md) and [visual audit](docs/visual-audit.md) in Chinese.
 
 ## Highlights
 
