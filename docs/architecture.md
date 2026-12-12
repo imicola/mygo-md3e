@@ -256,3 +256,7 @@ MyGo 的 `ui.Context` 本身携带有 `*ui.Theme`（通过 `c.Theme()` 读取、
    - L2 锚定浮层（`anchoredTransition` / `anchoredAboveTransition` `180ms O` / `130ms I` + `AttachedOrigin` + `Flip`）、L3 重模态（共享 `presence` + `epoch` + `overlayHostKey` + `160ms I` 单调退场 + 触发器焦点立即归还）及错峰延迟（`staggerDelay`）统一收口在零 `init()` 的 `choreography.go`，遵循“每个自由度仅受一个时钟控制”原则。
    - 所有内置小图标从 `internal/mdicon` 统一提取，避免多个组件各自复制同一 SVG 路径字符串。
    - `RoundedPolygon.WriteTo(dst, rect)` 将单位方形内的轮廓写入调用方持有的 `ui.Path`。用 `shape.ClipShapeTo` 可以复用同一个缓冲完成裁切。控件将跨帧使用的绘制缓冲放在 `ui.Local` 中。MyGo 在 `FillPath`、`StrokePath` 和 `ClipPath` 调用期间展开路径，回调可以依次复用缓冲。退场元素仍使用其保存的几何和视觉参数绘制。
+
+## 5. 视觉校准与示例边界
+
+[扩展视觉指南](extension-design.md)定义桌面适配和绘图约定。[视觉审计](visual-audit.md)记录各组件族的验证范围。图表颜色与标记由 charts 内部解析，编辑器前景由 codeview 校验，docview 负责语义块合成。Gallery 使用 `-tags md3e_charts` 启用 Charts 路由并显式引入 charts，根包保持单向依赖。Workbench 只在视图层选择可见列，通过原列索引读取记录，不改变数据模型。视觉导出使用 MD3E_EXPORT_BOARD_DIR，带字体的截图仅用于复核。

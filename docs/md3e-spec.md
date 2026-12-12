@@ -1,6 +1,6 @@
 # Material Design 3 Expressive (MD3E) 技术规格基线
 
-本规格文档为 `mygo-md3e` 提供精确的数值基准与交互行为契约，确保实现忠于 **Google Material Design 3 Expressive** 规范，避免与旧版 M2 或早期 M3 规格混淆。
+本规格文档为 `mygo-md3e` 提供精确的数值基准与交互行为契约，基础设计依据 Google Material Design 3 Expressive。桌面密度、扩展组件及其数值属于项目契约。官方资料与项目推导见[扩展视觉指南](extension-design.md)。
 
 ---
 
@@ -265,12 +265,12 @@ MD3E 将动效分为 **Spatial（空间：位移、缩放、尺寸、圆角、�
 ## 10. 实时与统计图表子包规格（M14：`charts/`）
 
 ### 10.1 HCT 谐调多序列色板（`charts/palette.go`）
-- **`SeriesColor` / `SeriesPalette`**：槽位 `0..2` 优先锚定当前主题 `Primary`、`Tertiary`、`Secondary`（并在 `TonalSpot` 等 `Secondary` 与 `Primary` 同色相方案中自动检测色相夹角 `< 28°` 切入感知分离偏转角，杜绝多序列撞色），更高槽位基于主色相按预设感知分离角与黄金角续延派生；`Monochrome` 单色主题保持中性灰度色阶区分而不注入人工高饱和色。
+- **`SeriesColor` / `SeriesPalette`**：槽位 `0..2` 优先锚定当前主题 `Primary`、`Tertiary`、`Secondary`（并在 `TonalSpot` 等 `Secondary` 与 `Primary` 同色相方案中自动检测色相夹角 `< 28°` 切入感知分离偏转角，杜绝多序列撞色），前十槽位的空缺平分最大色相间隔，更高槽位按黄金角续延；`Monochrome` 单色主题保持中性灰度色阶区分而不注入人工高饱和色。
 - **对比度硬底线**：每个序列色相对卡片表面（`Level1`）均通过 `tokens.ContrastRatio` 校验并在不足时沿 HCT Tone 轴微调至达标（标准对比度 `>= 3.0:1`、中等 `>= 3.5:1`、高对比度 `>= 4.5:1`），`SeriesColor` 单点求值保持零堆分配。
 
 ### 10.2 实时环形缓冲与零分配面积微图（`ringbuffer.go` / `sparkline.go`）
 - **`RingBuffer`**：O(1) 零分配定长环形缓冲，保留 `NaN` 断点，`MinMax` 自动跳过非有限值，`CopyTo` 复用目标切片达成零分配。
-- **`AreaSparkline`**：默认 `CurveSmooth`（Steffen 单调三次平滑样条，兼容 `CurveLinear` 与 `CurveStep*`），通过 `ui.Local` 持久化 `sparklineScratch` 复用 `linePath`/`areaPath`/`clipPath` 与坐标/斜率/降采样切片（高密采样超过 `2×pixelWidth` 时复用 `chart.MinMax`），核心路径构造实测 `0 B/op`、`0 allocs/op`；绘制三段垂直渐变面积淡出、柔和曲线外发光底描边、可选带表面环与光晕的末端实时点，并支持 `BottomRadius`/`Radii` 独立四角裁切以无缝贴合卡片底边。
+- **`AreaSparkline`**：默认 `CurveSmooth`（Steffen 单调三次平滑样条，兼容 `CurveLinear` 与 `CurveStep*`），通过 `ui.Local` 持久化 `sparklineScratch` 复用 `linePath`/`areaPath`/`clipPath` 与坐标/斜率/降采样切片（高密采样超过 `2×pixelWidth` 时复用 `chart.MinMax`），核心路径构造实测 `0 B/op`、`0 allocs/op`；绘制三段垂直渐变面积淡出、可选曲线外发光底描边（默认关闭）、可选带表面环与光晕的末端实时点，并支持 `BottomRadius`/`Radii` 独立四角裁切以无缝贴合卡片底边。
 
 ### 10.3 仪表盘占比条与指标卡片（`stacked.go` / `metriccard.go`）
 - **`StackedProgress`**：外端胶囊圆角 + 内部 `3 DIP` 间隙与内圆角 + 未占用余量轨 + 柔和顶部微高光，支持 `Theme.Density` 自适应高度（`12`/`10`/`8` DIP）、`DefaultSpatial` 弹簧宽度过渡（`ReduceMotion` 零帧收敛）、`ui.RightToLeft` 镜像排布、悬停单段微高亮与即时浮动占比提示，以及自动换行 `TabularNums` 图例与 `RoleMeter` 无障碍摘要。
@@ -278,9 +278,9 @@ MD3E 将动效分为 **Spatial（空间：位移、缩放、尺寸、圆角、�
 
 ### 10.4 通用统计图表与 DCE 边界（`tooltip.go` / `linechart.go` / `barchart.go` / `donutchart.go` / `dce_test.go`）
 - **`LineChart` / `BarChart` / `DonutChart`**：薄封装上游 `github.com/egoist/mygo/ui/chart`（`Plot`/`NewLinear`/`NewBand`/`Stack`/`Pie`/`Sector`/`SliceAt`/`Polar`/`Select`/`Anchor`），统一具备：
-  - 指针穿透的 MD3E `RichTooltip` 风格浮动读数卡（`SurfaceContainerHigh` + `Level3` 阴影 + 暗色顶缘微高光 + 标题细分割线 + `OutlineVariant` 描边 + `TabularNums` + 边缘自动翻转防裁切）；
-  - 零分配虚线水平参考网格、实线零基线与虚线竖直十字线；`BarChart` Oklab 不透明垂直渐变 + 整条元素透明度淡化（无暗淡泛白失真）与堆叠层细缝分离；`DonutChart` 零分配圆角弧段路径、连续双层外弹光晕、底环轨道及中心活跃色块指示点；
-  - 可点击聚焦单序列并柔暗兄弟序列的交互式图例；
+  - 指针穿透的 MD3E `RichTooltip` 风格浮动读数卡（`SurfaceContainerHigh` + `Level3` 阴影 + 暗色顶缘微高光 + 标题细分割线 + 高对比描边 + `TabularNums` + 边缘自动翻转防裁切）；
+  - 零分配虚线水平参考网格、实线零基线与虚线竖直十字线；`BarChart` Oklab 低幅垂直渐变，高对比实色，弱化时按合成对比度限制透明度与堆叠层细缝分离；`DonutChart` 零分配圆角弧段路径、连续双层外弹光晕（高对比关闭）、底环轨道及中心活跃色块指示点；
+  - 可点击聚焦单序列的交互式图例，文字保持可读，多序列折线同步几何标记；
   - `DefaultSpatial` 弹簧入场与 `DonutChart` 归一化 `FastSpatial` 激活扇区外弹（`+6 DIP` + 外缘光晕 + 动态中心指标读数）；
   - 完整键盘导航（Tab/Arrow/Home/End/Escape + `c.Announce`）、`DonutChart` RTL 方向键镜像、`ReduceMotion` 首帧零多余帧与退场幽灵绘制安全。
 - **DCE 硬边界验证**：通过离线 `charts/dce_test.go` 验证仅引用根包 `md3e.Button` 时零链接 `charts/` 与 `ui/chart`，且仅引用 `charts.AreaSparkline` + `charts.RingBuffer` 时零链接 `charts.BarChart`、`charts.DonutChart`、`symbols/` 与 `media/`。
@@ -290,6 +290,7 @@ MD3E 将动效分为 **Spatial（空间：位移、缩放、尺寸、圆角、�
 ## 11. 文档、Markdown 与代码视图子包规格（M13：`docview/` & `codeview/`）
 
 ### 11.1 `codeview` 编辑器与 Diff 主题桥（`codeview/theme.go`）
+- 注释、标点与行号按正文校验，三档最低对比度为 4.5、5.5、7。
 - **`ThemeFromMD3E`**：将 `*md3e.Theme` 映射到 `*editor.Theme`，包括 `Surface` / `SurfaceContainerLowest` 背景、当前行高亮、半透明 `Primary` 选区（透出语法高亮）、匹配括号与搜索高亮、行号槽与 `OutlineVariant` 细分割线、`Primary` 光标、Diff 增删改三态表面底色（兼容 Light/Dark/HighContrast 对比度收敛），以及带主色感知防撞色求解（`>= 28°` 色相分离）的语法 Token 调色（含加粗关键字与对比度达标的标点符号）。
 - **`FontFromMD3E` / `ScrollbarFromMD3E` / `ApplyToEditor` / `ApplyToDiff` / `ConfigureEditor`**：提供等宽排版字阶映射、`md3e` 胶囊滚动条风格以及编辑器/Diff 状态一步配置与实时上下文字体/滚动条同步。
 
@@ -299,7 +300,7 @@ MD3E 将动效分为 **Spatial（空间：位移、缩放、尺寸、圆角、�
 
 ### 11.3 文档增强块与滚动联动目录（`codeblock.go` / `callout.go` / `state.go` / `outline.go`）
 - **`docview.CodeBlock`**：`SurfaceContainer` 卡面与 `ShapeMedium` 圆角（可调）。标准对比度下默认无外框，可开启 1 DIP `Hairline`，高对比度使用 1.5 DIP 边界。标题栏使用独立色阶并显示语言徽章。代码区支持可选基线对齐 `TabularNums` 不可选中行号槽（含浅色底槽与连续竖直分隔线）、`ui.LeftToRight` 排版、`ui/editor` 语法高亮（独立支持加粗和斜体）与横向滚动条。复制按钮写入剪贴板后显示 2 秒 `SuccessContainer` 勾选反馈，可同步发出 `md3e.SnackbarState` 提示，并支持禁用和安全退场。
-- **`docview.Callout`**：`CalloutNote`、`CalloutTip`、`CalloutImportant`、`CalloutWarning`、`CalloutCaution` 五类语义块（配合 `CalloutKindFromAlert`），分别映射至 `PrimaryContainer`/`SuccessContainer`/`TertiaryContainer`/`WarningContainer`/`ErrorContainer`（暗色模式融合 `SurfaceContainerLow` 降噪、标题对比度底线 `>= 4.5:1`），提供 Start 侧内缩圆头胶囊强调竖条（支持 `ui.RightToLeft` 右缘镜像）、`RoleRegion`/`RoleAlert` 无障碍语义、Markdown 原生子内容或纯文本降级渲染。
+- **`docview.Callout`**：`CalloutNote`、`CalloutTip`、`CalloutImportant`、`CalloutWarning`、`CalloutCaution` 五类语义块（配合 `CalloutKindFromAlert`），分别映射至 `PrimaryContainer`/`SuccessContainer`/`TertiaryContainer`/`WarningContainer`/`ErrorContainer`（暗色模式仅在对比度达标时融合 `SurfaceContainerLow`，标题和正文标准对比度至少 4.5，高对比目标 7），提供 Start 侧内缩圆头胶囊强调竖条（支持 `ui.RightToLeft` 右缘镜像）、`RoleRegion`/`RoleAlert` 无障碍语义、Markdown 原生子内容或纯文本降级渲染。
 - **`docview.State` / `ExtractOutline` / `Outline`**：`ExtractOutline` 解析文档标题生成去重小写 `Slug`、`Level` 与块索引；`Markdown` 构建期通过 `LayoutBounds()` 测量标题相对垂直偏移且不干扰 `ui.Scroll` 视口裁剪；`Outline` 在 `RoleNavigation` 内提供层级缩进、无暗灰混色失真的 `SecondaryContainer` 透明渐变胶囊背景 + `FastEffects` 过渡 + `listCol.DrawOver` 单条平滑滑动的 Primary Start 侧 3 DIP 指示条（不覆盖行内 Ripple，RTL 自动镜像且退场幽灵安全）、点击平滑滚动（无 `ui.ScrollState` 时平滑回退至 `ui/markdown` 锚点）、`FocusGroup(ui.Vertical)` 方向键导航、单独传入 `Items`/`Active`/`OnSelect` 与 `md3e.SupportingPane` 协同布局。
 - **DCE 硬边界验证**：通过离线 `codeview/dce_test.go` 与 `docview/dce_test.go` 验证仅引用 `md3e.Button` 时零链接 `codeview/`、`docview/` 与 `ui/markdown`/`ui/editor`；仅调用 `codeview.ThemeFromMD3E` 时零链接 `editor.View`/`editor.DiffView`；仅引用 `docview.Outline` + `docview.State` 时零链接 `editor.View`/`editor.DiffView`、`charts/` 与 `media/`。
 
@@ -329,7 +330,7 @@ MD3E 将动效分为 **Spatial（空间：位移、缩放、尺寸、圆角、�
   - 对每个前景色与实际合成背景（含 hover `0.08` / press `0.10` / selected 及渐变最亮/最暗点），**先按渲染混合顺序合成为不透明 sRGB**，再以 `tokens.ContrastRatio` 校验（因其忽略 alpha）：标准模式正文（含 placeholder）`>= 4.5:1`、大字与必要图标/状态标识 `>= 3:1`；高对比目标正文 `>= 7:1`、标识 `>= 4.5:1`，必要有效边界统一 `1.5 DIP` `Outline`，焦点环保持标准 `2 DIP` / 高对比 `3 DIP`、内外留距 `2 DIP`；
   - 验收矩阵覆盖 4 组 Workbench 种子色（`#E06D1B`/`#6750A4`/`#0061A4`/`#2E6B3E`）+ `#808080` + 纯黑白 + `Monochrome` × 全 `Variant` × 双 `SurfaceStyle` × 明暗 × 三档对比 × 换肤插值 `0/0.25/0.5/0.75/1`（并守住 `Monochrome` `Switch` 选中勾与暗色高对比 `ToneNeutral` `SurfaceContainerHigh` 全态层达标）。
 - **默认去框与控件色阶重校准**：
-  - `Card Elevated / Filled / Outlined` 桌面默认分别映射到 `Low (20, E1)` / `Low (20, E0)` / `Surface (16, E0, 1 DIP 描边)`；`MetricCard` 默认 `Low (20, E0)` 且 `Hairline` nil 默认为 `false`（内嵌 `AreaSparkline` 未显式设置时默认 `FillTopAlpha=0.10`）；`CodeBlock` 默认 `Container (12, E0)` 且 `Hairline` nil 默认为 `false`；`FAB`、`Dialog`、`Menu`、`Sheet`、`SplitButton`、`FloatingToolbar`（Standard `Low/E1`）、`NavigationRail`、`DataTable`（`Low`+`Container` 表头 `16/E0`）、`Pagination` 移除非必要默认 1px 描边（保留显式 `Hairline`/`Outlined` 与高对比 `1.5 DIP` 边界）；
+  - `Card Elevated / Filled / Outlined` 桌面默认分别映射到 `Low (20, E1)` / `Low (20, E0)` / `Surface (16, E0, 1 DIP 描边)`；`MetricCard` 默认 Elevated 为 `Low (20, E1)`，Filled 为 `Low (20, E0)` 且 `Hairline` nil 默认为 `false`（内嵌 `AreaSparkline` 未显式设置时默认 `FillTopAlpha=0.10`）；`CodeBlock` 默认 `Container (12, E0)` 且 `Hairline` nil 默认为 `false`；`FAB`、`Dialog`、`Menu`、`Sheet`、`SplitButton`、`FloatingToolbar`（Standard `Low/E1`）、`NavigationRail`、`DataTable`（`Low`+`Container` 表头 `16/E0`）、`Pagination` 移除非必要默认 1px 描边（保留显式 `Hairline`/`Outlined` 与高对比 `1.5 DIP` 边界）；
   - `PillTabs` / `SegmentedTabs` 统一色槽解析：暗槽 `SurfaceContainerLowest`、亮槽 `SurfaceContainer`，移除槽与胶囊双重描边及胶囊阴影（`E0`）；`PillTabsTonePrimary` 使用 `Primary`/`OnPrimary`（文字 `>= 4.5:1`、图形 `>= 3:1`），`PillTabsToneSurface` 使用暗 `High` / 亮 `Lowest` 并在胶囊/槽比 `< 3:1` 时补充紧凑勾选标识，徽章复用当前标签文字色；
   - `WindowTitleBar` 默认无底分割线融入画布，并与全高侧栏（`SidebarToTop`）共享物理安全区与窗口缩放契约。
 
