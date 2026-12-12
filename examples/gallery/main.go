@@ -52,7 +52,7 @@ type galleryRoute struct {
 	build func(a *app, c *ui.Context)
 }
 
-var galleryRoutes = []galleryRoute{
+var galleryRoutes = append([]galleryRoute{
 	{"/theme", "Theme & Type", mdicon.Star.Draw, (*app).themePageView},
 	{"/shapes", "Shapes", mdicon.ChevronRight.Draw, (*app).shapesPageView},
 	{"/motion", "Motion", mdicon.Clock.Draw, (*app).motionPageView},
@@ -62,7 +62,7 @@ var galleryRoutes = []galleryRoute{
 	{"/navigation", "Navigation", mdicon.ArrowForward.Draw, (*app).navigationPageView},
 	{"/overlays", "Overlays", mdicon.Menu.Draw, (*app).overlaysPageView},
 	{"/workspace", "Workspace", symbols.Router.Draw, (*app).workspacePageView},
-}
+}, extensionRoutes...)
 
 // themeSignature identifies a built theme, so the HCT palettes are computed
 // only when a control changes.
@@ -352,7 +352,7 @@ func section(c *ui.Context, title string, body func()) {
 	md3e.Surface(c, md3e.SurfaceOptions{
 		Color:      cs.SurfaceContainerLow,
 		ShapeScale: tokens.ShapeLargeIncreased,
-		Hairline:   true,
+		Hairline:   md3e.CurrentTheme(c).Contrast >= tokens.ContrastHigh,
 	}).FillWidth().Padding(16).Column().Gap(12).Children(func() {
 		md3e.Text(c, title, tokens.TitleMedium, true)
 		body()

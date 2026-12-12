@@ -38,10 +38,8 @@ func loadShowcaseCover(t *testing.T) image.Image {
 func showcaseCard(c *ui.Context, th *md3e.Theme, title, pkgTag string, body func()) ui.Element {
 	cs := th.Colors
 	el := md3e.Surface(c, md3e.SurfaceOptions{
-		Color:      cs.SurfaceContainerLowest,
+		Color:      cs.SurfaceContainerLow,
 		ShapeScale: tokens.ShapeExtraLarge,
-		Elevation:  tokens.Level1,
-		Hairline:   true,
 	}).FillWidth().Padding(14).Column().Gap(10)
 	el.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
@@ -53,7 +51,6 @@ func showcaseCard(c *ui.Context, th *md3e.Theme, title, pkgTag string, body func
 				})
 			}
 		})
-		md3e.Divider(c)
 		body()
 	})
 	return el
@@ -79,7 +76,7 @@ func TestReadmeComponentShowcaseExport(t *testing.T) {
 	coverBmp := ui.NewBitmap(coverImg)
 
 	th := md3e.ThemeFromSeed(ui.Hex("#4A5D7A"), md3e.ThemeOptions{
-		Variant:      tokens.Neutral,
+		Variant:      tokens.TonalSpot,
 		SurfaceStyle: tokens.SurfaceNeutral,
 		Density:      tokens.DensityDesktop,
 		ReduceMotion: false,
@@ -104,7 +101,7 @@ func TestReadmeComponentShowcaseExport(t *testing.T) {
 	stepperVal := 8.0
 	portVal := 8443.0
 	accentCol := ui.Hex("#4A5D7A")
-	selectVal := "neutral"
+	selectVal := "tonal"
 	tokenList := []string{"Go", "MD3E", "WASM"}
 	tokenQuery := ""
 	releaseTitle := "MyGo MD3E Desktop Studio"
@@ -136,13 +133,13 @@ func TestReadmeComponentShowcaseExport(t *testing.T) {
 		md3e.ThemeScope(c, th, func() {
 			cs := th.Colors
 			heroGrad := ui.LinearGradient{
-				From:  cs.SurfaceContainerHigh.MixOklab(cs.SurfaceContainerLowest, 0.35),
+				From:  cs.PrimaryContainer.MixOklab(cs.SurfaceContainerLow, 0.35),
 				To:    cs.SurfaceContainerLow,
 				Angle: 10,
 				Oklab: true,
 			}
 
-			ui.Column(c).Size(boardW, boardH).Background(cs.SurfaceContainerLow).Padding(24).Gap(16).Children(func() {
+			ui.Column(c).Size(boardW, boardH).Background(cs.Surface).Padding(24).Gap(16).Children(func() {
 				// ── Hero Banner ───────────────────────────────────────────────────────────────
 				md3e.Surface(c, md3e.SurfaceOptions{
 					LinearGradient: &heroGrad,
@@ -165,7 +162,7 @@ func TestReadmeComponentShowcaseExport(t *testing.T) {
 						})
 					})
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						md3e.StatusPill(c, "v0.2.0", md3e.StatusPillOptions{Tone: md3e.TonePrimary})
+						md3e.StatusPill(c, "v"+md3e.Version, md3e.StatusPillOptions{Tone: md3e.TonePrimary})
 						md3e.StatusPill(c, "CGO_ENABLED=0", md3e.StatusPillOptions{Tone: md3e.ToneSuccess})
 						md3e.Tag(c, "Zero-Bloat DCE", md3e.TagOptions{Tone: md3e.ToneTertiary})
 						md3e.Kbd(c, md3e.KeyChord{Mods: ui.Ctrl, Key: ui.KeyK})
@@ -690,7 +687,7 @@ func TestReadmeComponentShowcaseExport(t *testing.T) {
 							md3e.FilledCard(c, func() {
 								ui.Column(c).Gap(4).Children(func() {
 									md3e.Text(c, "FilledCard", tokens.TitleSmall, true)
-									md3e.Text(c, "Tonal SurfaceContainerHighest fill", tokens.BodySmall).TextColor(cs.OnSurfaceVariant)
+									md3e.Text(c, "SurfaceContainerLow · no shadow", tokens.BodySmall).TextColor(cs.OnSurfaceVariant)
 								})
 							}, md3e.CardOptions{Label: "FilledCard"}).Grow(1)
 							md3e.OutlinedCard(c, func() {
@@ -714,7 +711,7 @@ func TestReadmeComponentShowcaseExport(t *testing.T) {
 									md3e.IconBadge(c, symbols.Verified.Draw, md3e.IconBadgeOptions{
 										Variant: md3e.IconBadgePrimaryTonal, Size: tokens.SizeXS, Shape: shape.Cookie6Sided(), Label: "Verified",
 									})
-									md3e.Text(c, "Deploy Native Release v0.2.0?", tokens.TitleMedium, true)
+									md3e.Text(c, "Deploy Native Release v"+md3e.Version+"?", tokens.TitleMedium, true)
 								})
 								md3e.Text(c, "All cross-platform targets (Windows, macOS, Linux, js/wasm) built cleanly with CGO_ENABLED=0 and zero dead-code bloat.", tokens.BodySmall).
 									TextColor(cs.OnSurfaceVariant)

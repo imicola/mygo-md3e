@@ -157,6 +157,9 @@ func TestWorkbenchM22VisualBoardExport(t *testing.T) {
 	for _, spec := range specs {
 		a := newApp()
 		a.mon.running = false
+		// Use a fixed snapshot for the board. Live heap and GC counts vary per run.
+		const mib = 1 << 20
+		a.mon.mem = memSnapshot{heapAlloc: 18 * mib, heapFree: 2 * mib, stackSys: 3 * mib, sysTotal: 64 * mib, numGC: 24, objects: 4200, heapText: "18 MiB", sysText: "Sys 64 MiB · GC #24", gcText: "4200 objs"}
 		a.reduce = true
 		a.settingsCommitted.darkMode = spec.dark
 		a.settingsCommitted.reduceMotion = true

@@ -61,6 +61,7 @@ func checkNamed(t *testing.T, tt *ui.Tester, where string) {
 // pass on the rail's own labels.
 var pageMarkers = map[string]string{
 	"/theme":      "Dynamic color roles",
+	"/charts":     "Requests per second",
 	"/shapes":     "Shape catalog",
 	"/motion":     "Progress console",
 	"/actions":    "FAB family",
@@ -496,6 +497,7 @@ func pageBottomMarker(a *app, path string) string {
 		// window; its last field is what the page's bottom shows.
 		"/overlays":  "Reminder",
 		"/workspace": "Workspace reset",
+		"/charts":    "Backups",
 	}
 	if marker := markers[path]; marker != "" {
 		return marker
